@@ -154,7 +154,7 @@ const held = id => busy('items/' + id) || act?.from?.has(id) || act?.before?.has
 let raf = 0, last = 0, fly = null, glide = null, zoomer = null, roll = null, goT = 0;
 const touch = () => { if (!raf) raf = requestAnimationFrame(tick); };
 /* Внутри карточки верх экрана занят её названием: topIn его высота, midY середина свободного места */
-const topIn = () => S ? headH : 0, foot = () => W < 560 ? 126 : 88, midY = () => S ? (headH + H - foot() - 12) / 2 : (H - foot() + 48) / 2;  /* foot: место, которое внизу занимает панель с кнопками */
+const topIn = () => S ? headH : 0, foot = () => 88, midY = () => S ? (headH + H - foot() - 12) / 2 : (H - foot() + 48) / 2;  /* foot: место, которое внизу занимает панель с кнопками */
 /* Пока доска едет, готовую картинку карточек держит видеокарта. На компьютере только при сдвиге: при отдалении она хранила бы карточки в прежнем крупном размере, а их на экране всё больше, и движение вязнет */
 function moving(zoom) { if (!webkit) world.classList.toggle('go', !zoom || finger.matches); clearTimeout(goT); goT = setTimeout(() => { if (!webkit) world.classList.remove('go'); saveCam(); }, 200); }
 /* Safari держит все карточки одной готовой картинкой в масштабе R, а при увеличении и отдалении только растягивает её: буквы мыльные и такими остаются.
@@ -185,7 +185,7 @@ function tick(t) {
   const at = webkit && R === cam.z ? whole : v => v;
   world.style.transform = `translate(${at(W / 2 - (cam.x - O.x) * cam.z)}px,${at(H / 2 - (cam.y - O.y) * cam.z)}px) scale(${cam.z / R})`;
   if (webkit && cam.z !== seenZ) { seenZ = cam.z; clearTimeout(crispT); if (R !== cam.z) crispT = setTimeout(crisp, 140); }
-  drawGrid(); cull(); drawGroups(); drawInks(); drawSel(); drawBack(); drawBar();
+  drawGrid(); cull(); tidyNames(); drawGroups(); drawInks(); drawSel(); drawBack(); drawBar();
   const q = n => n < 1e4 ? Math.round(n) : n < 1e6 ? Math.round(n / 1e3) + ' тыс' : n < 1e9 ? Math.round(n / 1e6) + ' млн' : n < 1e12 ? Math.round(n / 1e9) + ' млрд' : Math.round(n / 1e12) + ' трлн', pc = cam.z * 100;
   $('#z-val').textContent = pc < .1 ? '1:' + q(1 / cam.z) : pc >= 9999 ? '×' + q(cam.z) : (pc < 10 ? String(+pc.toPrecision(2)).replace('.', ',') : Math.round(pc)) + '%';
   if (more) touch();
@@ -235,7 +235,7 @@ function cull() {
 const tops = new Map();
 /* Сколько текста видно, сколько всего и высота полосы с названием. Нужно после любой перемены текста или размера */
 function fitMemo(n, it = items.get(n.dataset.id)) {
-  const [h, x] = n.children, far = n._far; if (!it || !x) return; if (far) n.classList.remove('far'); n._cap = h.offsetHeight; n.style.setProperty('--cap', n._cap + 'px'); n._see = x.clientHeight; const more = x.scrollHeight - n._see; n._max = more > 3 && n._see > 8 ? more : 0; const top = T?.n === n ? x.scrollTop : tops.get(it.id) || 0; if (far) n.classList.add('far');
+  const [h, x] = n.children, far = n._far; if (!it || !x) return; fitHeads(x, it.w - 37); n.classList.toggle('slim', it.w < 250); if (far) n.classList.remove('far'); n._cap = h.offsetHeight; n.style.setProperty('--cap', n._cap + 'px'); n._see = x.clientHeight; const more = x.scrollHeight - n._see; n._max = more > 3 && n._see > 8 ? more : 0; const top = T?.n === n ? x.scrollTop : tops.get(it.id) || 0; if (far) n.classList.add('far');
   leafTo(n, top);
 }
 function leafTo(n, top) {
@@ -254,13 +254,31 @@ const label = it => it.t || (it.a?.name && it.k === 'file' ? it.a.name : '');
 const kindName = a => !a ? '' : a.type === 'application/pdf' ? 'PDF' : a.type.startsWith('video/') ? 'Видео' : a.type.startsWith('audio/') ? 'Звук' : (/\.([a-zа-яё0-9]{1,5})$/i.exec(a.name || '')?.[1] || 'Файл').toUpperCase();
 /* Картинка предмета: сам снимок, кадр видео, первая страница документа или фото, которое поставили на карточку */
 function coverInto(box, it) { const id = it.k === 'photo' ? (it.a?.p || it.a?.id) : (it.ci || it.a?.p), src = it._src || (id && blob(id)); if (!src) return; const im = el('img'); im.alt = ''; im.draggable = false; im.decoding = 'async'; im.src = src; im.onerror = () => im.remove(); box.append(im); }
-/* Название карточки стоит посередине. Короткое крупно, длинное мельче, чтобы поместилось целиком и слова не рвались. Ширина слов меряется настоящим шрифтом */
-const ruler = el('canvas').getContext('2d'), wordWs = new Map();
-const wordW = t => { let v = wordWs.get(t); if (v === undefined) { if (wordWs.size > 4000) wordWs.clear(); ruler.font = '700 100px Geologica,system-ui,sans-serif'; wordWs.set(t, v = ruler.measureText(t).width / 100); } return v; };
+/* Название карточки стоит посередине. Короткое крупно, длинное мельче, чтобы поместилось целиком. Слово по буквам не рвётся никогда: перенос внутри слова выключен,
+   а размер букв подбирается под самое длинное слово. Ширина меряется настоящим шрифтом. Пока он не пришёл, меряем тем, что есть, и не запоминаем: refit потом поправит всё.
+   Рвать разрешено только то, что не влезает и самыми мелкими буквами (метка cut), например длинный адрес */
+const FACE = '700 100px Geologica', wordWs = new Map(); let ruler = el('canvas').getContext('2d'), faced = !doc.fonts?.load;
+const wordW = t => { let v = wordWs.get(t); if (v === undefined) { if (wordWs.size > 4000) wordWs.clear(); ruler.font = FACE + ',system-ui,sans-serif'; v = ruler.measureText(t).width / 100; if (faced) wordWs.set(t, v); } return v; };
+/* Длинные имена файлов можно переносить после чёрточек, точек и подчёркиваний, обычные слова нельзя */
+const bits = t => t.trim().split(/\s+/).slice(0, 80).map(w => w.length > 16 && w.match(/[^_.\-/\\@:=&?]+[_.\-/\\@:=&?]*|[_.\-/\\@:=&?]+/g) || [w]);
+function nameInto(h, t) { h.textContent = ''; let first = true; for (const w of bits(t)) { if (!first) h.append(' '); first = false; w.forEach((q, i) => { if (i) h.append(el('wbr')); h.append(q); }); } h.normalize(); return h; }
 function nameSize(t, w, h) {
-  const l = t.trim().split(/\s+/).slice(0, 80).map(wordW), gap = wordW(' '), long = Math.max(...l); let f = Math.min(w, h * 1.3) * .145;
-  for (; f > 9; f *= .96) { const room = w * .84 / f; if (long > room) continue; let n = 1, x = 0; for (const q of l) { if (x && x + gap + q > room) { n++; x = q; } else x += (x ? gap : 0) + q; } if (n * f * 1.13 <= h * .84) break; } return f.toFixed(1) + 'px';
+  const l = bits(t).flatMap(p => p.map((q, i) => [wordW(q), i ? 0 : wordW(' ')])), long = Math.max(...l.map(q => q[0])); let f = Math.min(w, h * 1.3) * .145;
+  for (; f > 9; f *= .96) { const room = w * .82 / f; if (long > room) continue; let n = 1, x = 0; for (const [q, gap] of l) { if (x && x + gap + q > room) { n++; x = q; } else x += (x ? gap : 0) + q; } if (n * f * 1.13 <= h * .84) break; } return [f, long * f > w * .84];
 }
+/* Название любого предмета под его ширину: у заметки оно в полосе, у файла с картинкой под ней */
+function fitName(n, it, t) { const [f, cut] = isCard(it) ? nameSize(t, it.w, it.k === 'file' ? it.h - 56 : it.h) : (() => { const long = Math.max(...bits(t).flat().map(wordW)), top = (it.w - 37) / long, f = Math.min(it.k === 'memo' ? 19 : 23, top); n.style.setProperty('--fm', top.toFixed(1) + 'px'); return [Math.max(10, f), f < 10]; })(); n.style.setProperty('--fs', f.toFixed(1) + 'px'); n.classList.toggle('cut', cut); untidy.add(n); }
+/* Последняя проверка уже на самой карточке: если слово всё же шире места, буквы чуть уменьшаются */
+const untidy = new Set();
+function tidyNames() {
+  if (!untidy.size) return; const l = []; for (const n of untidy) { const h = n.isConnected && !n.classList.contains('photo') && !n._far && n.querySelector('h3'), a = h && h.clientWidth, b = h && h.scrollWidth; if (a && b > a + 1) l.push([n, a / b]); } untidy.clear();
+  for (const [n, k] of l) { const f = parseFloat(n.style.getPropertyValue('--fs')) * k * .985; if (f >= 8) n.style.setProperty('--fs', f.toFixed(1) + 'px'); else n.classList.add('cut'); }
+}
+/* Самое длинное слово, в долях от размера букв. Крупный заголовок в узкой заметке становится чуть мельче, чтобы такое слово не рвалось */
+const longest = t => Math.max(0, ...bits(t).flat().map(wordW));
+function fitHeads(x, room) { for (const b of x.children) { const em = { h1: 1.75, h: 1.3 }[b.dataset.t] || 0, k = em ? room * .985 / (longest(b.textContent) * em * 17) : 1, v = k < 1 ? (em * Math.max(k, .5)).toFixed(3) + 'em' : ''; if (b.style.fontSize !== v) b.style.fontSize = v; } }
+/* Шрифт пришёл: всё, что померили без него, меряем заново */
+function refit() { ruler = el('canvas').getContext('2d'); wordWs.clear(); if (S) fitTitle(); for (const [id, n] of nodes) { const it = items.get(id); if (!it || it.k === 'text') continue; if (T?.id === id) { if (T.key !== 't' || !T.txt) fitName(n, it, T.x.textContent || 'Название'); } else repaint(id); } touch(); }
 function paint(n, it) {
   const mine = T?.id === it.id && n.contains(T.x);  /* эту сейчас правят, содержимое не трогаем */
   if (it.k === 'text') {
@@ -269,12 +287,12 @@ function paint(n, it) {
   }
   if (it.k === 'memo') {
     n.className = `card memo${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}${mine ? ' busy' : ''}`; for (const [k, v] of [['--w', it.w + 'px'], ['--h', it.h + 'px'], ['--bg', PAL[it.c].bg], ['--on', PAL[it.c].on]]) n.style.setProperty(k, v); n.style.zIndex = it.z; n.setAttribute('aria-label', 'Заметка: ' + (it.nm || it.t.slice(0, 80)));
-    if (!mine) { const x = el('div', it.t || it.r ? 'tx' : 'tx none'); x.append(...linesOf(it).map(mkBlock)); const bar = el('div', 'bar'); bar.append(el('b')); n.replaceChildren(el('h3', it.nm ? '' : 'no', it.nm || 'Без названия'), x, bar); } return;
+    if (!mine) { const x = el('div', it.t || it.r ? 'tx' : 'tx none'); x.append(...linesOf(it).map(mkBlock)); const bar = el('div', 'bar'); bar.append(el('b')); n.replaceChildren(nameInto(el('h3', it.nm ? '' : 'no'), it.nm || 'Без названия'), x, bar); fitName(n, it, it.nm || 'Без названия'); } return;
   }
   if (mine) return; const p = PAL[it.c], flat = isCard(it), pic = !flat || it.ci, name = label(it), kd = it.k === 'photo' ? '' : kindName(it.a);
   n.className = `card ${it.k}${flat ? ' solid' : ''}${flat && it.v < 0 ? ' plain' : ''}${pic ? ' pic' : ''}${name ? '' : ' bare'}${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}`;
-  n.style.setProperty('--w', it.w + 'px'); n.style.setProperty('--h', it.h + 'px'); n.style.setProperty('--bg', p.bg); n.style.setProperty('--on', p.on); n.style.setProperty('--fs', nameSize(name || 'Без названия', it.w, it.h)); n.style.zIndex = it.z;
-  n.setAttribute('aria-label', name || (it.k === 'photo' ? 'Фото' : 'Карточка без названия')); const txt = el('div', 'txt'); txt.append(el('h3', name ? '' : 'no', name || 'Без названия')); n.replaceChildren(txt);
+  n.style.setProperty('--w', it.w + 'px'); n.style.setProperty('--h', it.h + 'px'); n.style.setProperty('--bg', p.bg); n.style.setProperty('--on', p.on); fitName(n, it, name || 'Без названия'); n.style.zIndex = it.z;
+  n.setAttribute('aria-label', name || (it.k === 'photo' ? 'Фото' : 'Карточка без названия')); const txt = el('div', 'txt'); txt.append(nameInto(el('h3', name ? '' : 'no'), name || 'Без названия')); n.replaceChildren(txt);
   if (pic) { const cov = el('div', 'cover'); coverInto(cov, it); n.prepend(cov); } if (kd) (flat ? n : n.firstChild).append(el('span', 'kind', kd)); if (it.q) { const l = el('span', 'lock'); l.innerHTML = icon(vault?.state === 'open' ? 'unlock' : 'lock'); n.append(l); } if (it._up) n.append(el('div', 'wait', it._pc ? `Загружаю, ${it._pc}%` : 'Загружаю'));
 }
 function drawGroups() {
@@ -294,7 +312,7 @@ function drawGroups() {
 }
 /* Рамка выбранного. Углы меняют размер целиком, стороны растягивают: у карточек и групп все четыре, у текста левая и правая */
 function drawSel() {
-  const l = [...sel].map(id => items.get(id)).filter(Boolean), b = l.length ? bounds(l) : null; selBox.hidden = !b; if (!b) return;
+  const l = [...sel].map(id => items.get(id)).filter(Boolean), b = l.length ? bounds(l) : null; selBox.hidden = !b; if (!b) { ctx.classList.remove('near'); ctx.style.transform = ctx.style.visibility = ''; return; }
   const s = toScreen(b.x, b.y), w = b.w * cam.z, h = b.h * cam.z, top = topIn(), one = l.length === 1 ? l[0] : null; if (w > HUGE || (h > HUGE && one?.k !== 'memo') || s.x > W + 60 || s.y > H + 60 || s.x + w < -60 || s.y + h < -60) { selBox.hidden = true; ctx.style.visibility = W >= 760 ? 'hidden' : ''; return; }
   const txt = one?.k === 'text', line = one?.k === 'ink', pad = isGroup(one) ? 0 : txt || line ? 6 : 3; selBox.classList.toggle('tx', txt); selBox.classList.toggle('leafy', one?.k === 'memo' && !!nodes.get(one.id)?._max); selBox.classList.toggle('low', (txt || line) && h < 96);
   const p = pad + 2, x1 = Math.max(s.x - p, -300), y1 = Math.max(s.y - p, -300), x2 = Math.min(s.x + w + p, W + 300), y2 = Math.min(s.y + h + p, H + 300), low = H - (W < 760 ? 96 : 0), mid = (a, b, lo, hi) => clamp((Math.max(a, lo) + Math.min(b, hi)) / 2, a, b) - a;
@@ -348,7 +366,7 @@ function renderCtx() {
   if (pickMode) a.push(['done', 'Готово', () => { setPick(false); select([]); }]);
   ctx.replaceChildren(...a.map(([i, t, f]) => { const b = el('button'); b.innerHTML = icon(i); b.append(t); b.onclick = f; return b; })); ctx._w = ctx.offsetWidth;
 }
-function setPick(on) { pickMode = on; $('#pickmode').setAttribute('aria-pressed', on); board.classList.toggle('pick', on); if (on) toast('Нажимайте на карточки или обведите их рамкой'); renderCtx(); }
+function setPick(on) { pickMode = on; $('#pickmode').setAttribute('aria-pressed', on); board.classList.toggle('pick', on); doc.body.classList.toggle('picking', on); if (on) toast('Нажимайте на карточки или обведите их рамкой'); renderCtx(); }
 
 /* ---------- Пальцы, мышь, колесо ---------- */
 const P = new Map(); let act = null, space = false, tapped = { t: 0 }, holdT = 0, zoomSrc = { t: 0, mouse: false }, mouse = null;
@@ -467,6 +485,8 @@ function endDrag(a) { for (const id of sel) { const i = items.get(id); if (!i ||
 function startSize(h) {
   const ids = expand(sel).filter(alive), b = bounds([...sel].map(i => items.get(i)).filter(Boolean)); if (!b) { act = null; return; } act.kind = 'size'; act.h = h; act.before = keep(ids); act.b = b;
   act.from = new Map(ids.map(id => { const { x, y, w, h, s, aw } = items.get(id); return [id, { x, y, w, h, s, aw }]; }));
+  act.slim = 40; const t = h.length === 1 && ids.length === 1 && items.get(ids[0]).k === 'text' && nodes.get(ids[0]);  /* надпись нельзя сделать уже её самого длинного слова, иначе оно порвётся. Длинные адреса рвать можно */
+  if (t) { t.classList.add('tight'); const w = t.offsetWidth; t.classList.remove('tight'); if (w < 620) act.slim = Math.max(40, w + 1); }
   const c = { x: b.x + (h.includes('w') ? 0 : b.w), y: b.y + (h.includes('n') ? 0 : b.h) }; act.off = { x: c.x - act.w0.x, y: c.y - act.w0.y };
   if (h.length === 2) { act.an = { x: b.x + (h[1] === 'e' ? 0 : b.w), y: b.y + (h[0] === 's' ? 0 : b.h) }; act.dv = { x: c.x - act.an.x, y: c.y - act.an.y }; }
 }
@@ -478,9 +498,9 @@ function size() {
 }
 function stretch(i, e, p, b) {
   const g = isGroup(i), txt = i.k === 'text', memo = i.k === 'memo', n = nodes.get(i.id);
-  if (e === 'e' || e === 'w') { const w = e === 'e' ? p.x - b.x : b.x + b.w - p.x; i.w = g ? Math.max(60 / cam.z, w) : clamp(w / i.s, txt ? 40 : memo ? 110 : 150, txt || memo ? 4000 : 900); if (e === 'w') i.x = b.x + b.w - iw(i); }
+  if (e === 'e' || e === 'w') { const w = e === 'e' ? p.x - b.x : b.x + b.w - p.x; i.w = g ? Math.max(60 / cam.z, w) : clamp(w / i.s, txt ? act?.slim || 40 : memo ? 110 : 150, txt || memo ? 4000 : 900); if (e === 'w') i.x = b.x + b.w - iw(i); }
   else { const h = e === 's' ? p.y - b.y : b.y + b.h - p.y; i.h = g ? Math.max(50 / cam.z, h) : clamp(h / i.s, memo ? 84 : 120, memo ? 1e5 : 1200); if (e === 'n') i.y = b.y + b.h - ih(i); }
-  if (n) { n.style.setProperty('--w', i.w + 'px'); n.style.setProperty('--h', i.h + 'px'); if (txt) { i.aw = 0; n.classList.add('fix'); i.h = n.offsetHeight; } if (memo) fitMemo(n, i); if (isCard(i)) n.style.setProperty('--fs', nameSize(label(i) || 'Без названия', i.w, i.h)); place(n, i); }
+  if (n) { n.style.setProperty('--w', i.w + 'px'); n.style.setProperty('--h', i.h + 'px'); if (txt) { i.aw = 0; n.classList.add('fix'); i.h = n.offsetHeight; } if (!txt) fitName(n, i, (memo ? i.nm : label(i)) || 'Без названия'); if (memo) fitMemo(n, i); place(n, i); }
 }
 function endSize(a) { act = null; const g = items.get([...a.from.keys()][0]); if (a.h.length === 1 && isGroup(g)) regroup(g, a.before); commit(a.before); }
 /* Рамку группы растянули или сжали: кто теперь внутри, тот и в группе */
@@ -544,7 +564,7 @@ function editText(id, fresh, at, name) {
 }
 const blank = () => T.x.classList.toggle('blank', !T.x.textContent.replace(/[\n\u200b]/g, '') && (!T.txt || (B.children.length < 2 && (B.firstElementChild?.dataset.t || 'p') === 'p')));
 /* После каждой правки: размер, место на экране, сохранение */
-function onType() { const it = T && items.get(T.id); if (!it) return; blank(); if (words(it)) sizeText(it, T.n); else T.n.style.setProperty('--fs', nameSize(T.x.textContent || 'Название', it.w, it.h)); keepText(); touch(); clearTimeout(T.t); T.t = setTimeout(saveText, inVault(it.p) ? 150 : 500); if (T.txt) { clearTimeout(T.ht); T.ht = setTimeout(remember, 300); } }
+function onType() { const it = T && items.get(T.id); if (!it) return; blank(); if (!T.txt) fitName(T.n, it, T.x.textContent || 'Название'); if (words(it)) sizeText(it, T.n); keepText(); touch(); clearTimeout(T.t); T.t = setTimeout(saveText, inVault(it.p) ? 150 : 500); if (T.txt) { clearTimeout(T.ht); T.ht = setTimeout(remember, 300); } }
 /* Что набрано: t простой текст, r строки с оформлением, если оно есть */
 function typed() {
   if (!T.txt) return { t: T.x.textContent.replace(/[\s\u00a0]+/g, ' ').trim().slice(0, 300) };
@@ -837,7 +857,7 @@ function first0() {
   if (c.z >= least) { Object.assign(cam, c); return; } const x = phone ? 18 : 60; cam.z = to; cam.x = phone || b.w * to > W - x * 2 ? b.x + (W / 2 - x) / to : b.x + b.w / 2; cam.y = b.y + (H / 2 - (S ? headH + 50 : 104)) / to;
 }
 /* Название карточки. Сохраняется само */
-function fitTitle() { title.style.height = 'auto'; title.style.height = Math.min(title.scrollHeight, H * .3) + 'px'; const h = head.offsetHeight; if (h !== headH) { headH = h; touch(); } }
+function fitTitle() { title.style.fontSize = ''; const f = parseFloat(getComputedStyle(title).fontSize), k = title.clientWidth * .98 / (longest(title.value) * f); if (k < 1) title.style.fontSize = Math.max(17, f * k).toFixed(1) + 'px'; title.style.height = 'auto'; title.style.height = Math.min(title.scrollHeight, H * .3) + 'px'; const h = head.offsetHeight; if (h !== headH) { headH = h; touch(); } }
 function saveTitle() { clearTimeout(titleT); const it = S && items.get(S); if (!it || head.hidden) return; const t = title.value.replace(/\s*\n\s*/g, ' ').trim(); if (t !== it.t) { it.t = t; queueItem(S); } }
 title.addEventListener('input', () => { fitTitle(); clearTimeout(titleT); titleT = setTimeout(saveTitle, 420); }); title.addEventListener('blur', saveTitle); title.addEventListener('focus', () => { endText(); select([]); });
 title.addEventListener('keydown', e => { if ((e.key === 'Enter' && !e.isComposing) || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); title.blur(); board.focus({ preventScroll: true }); } });
@@ -1176,6 +1196,16 @@ function dropUndoToast() { if (toastUndo) { $('#toast').hidden = true; toastUndo
 function toast(text, btn, fn) { const t = $('#toast'); toastUndo = !!btn; t.replaceChildren(el('span', '', text)); if (btn) { const b = el('button', '', btn); b.onclick = () => { t.hidden = true; toastUndo = false; fn(); }; t.append(b); } t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, btn ? 7000 : 4500); }
 function hint() { const any = !!stage || [...items.values()].some(here); $('#hint').hidden = ready && any && !locked; $('#hint-load').hidden = ready; $('#hint-empty').hidden = !ready || any || locked || !!S; $('#hint-in').hidden = !ready || any || !S; $('#hint-lock').hidden = !locked; }
 $('#add').onclick = $('#e-add').onclick = () => newCard(); $('#add-file').onclick = $('#e-file').onclick = () => askFiles(); $('#add-text').onclick = () => newText(); $('#add-memo').onclick = () => newMemo(); $('#add-group').onclick = makeGroup; $('#pickmode').onclick = () => { endText(); setPick(!pickMode); }; $('#undo').onclick = undo; $('#redo').onclick = redo;
+/* Панель с кнопками всплывает над плюсом: мышью достаточно навести, пальцем нажать. Прячется после выбора, щелчка по доске и когда мышь ушла. «Отменить» и «Повторить» её не закрывают, их жмут по нескольку раз */
+const plus = $('#plus'), dock = $('#dock'); let riseT = 0, riseAt = 0, hover = false; const risen = () => doc.body.classList.contains('risen');
+function rise(on, by) { clearTimeout(riseT); if (on === risen()) return; hover = by === 1; doc.body.classList.toggle('risen', on); plus.setAttribute('aria-expanded', on); plus.title = on ? 'Убрать' : 'Добавить'; plus.setAttribute('aria-label', plus.title); riseAt = performance.now(); }
+plus.onclick = () => rise(!risen() || (hover && performance.now() - riseAt < 900));  /* навели и тут же щёлкнули: панель уже открылась от наведения, щелчок её не закрывает */
+for (const n of [plus, dock]) {
+  n.addEventListener('pointerenter', e => { if (e.pointerType !== 'mouse' || e.buttons) return; clearTimeout(riseT); if (n === plus && !risen()) riseT = setTimeout(rise, 60, true, 1); });
+  n.addEventListener('pointerleave', e => { if (e.pointerType !== 'mouse') return; clearTimeout(riseT); if (risen()) riseT = setTimeout(rise, 450, false); });
+}
+dock.addEventListener('click', e => { const b = e.target.closest('button'); if (b && b.id !== 'undo' && b.id !== 'redo') rise(false); }); board.addEventListener('pointerdown', () => rise(false), true);
+doc.addEventListener('focusin', e => { if (byKey && risen() && !plus.contains(e.target) && !dock.contains(e.target)) rise(false); });
 const zoomBy = f => { fly = glide = null; const z = zoomClamp((zoomer?.z || cam.z) * f), y = S ? midY() : H / 2; if (still.matches) zoomAt(W / 2, y, z); else { zoomer = { x: W / 2, y, z }; touch(); } };
 for (const [id, f] of [['#z-in', 1.4], ['#z-out', 1 / 1.4]]) {
   const b = $(id); let t = 0, held = false; const stop = () => { clearTimeout(t); clearInterval(t); };
@@ -1186,7 +1216,7 @@ let byKey = false; const tabbing = on => { byKey = on; doc.body.classList.toggle
 doc.addEventListener('keydown', e => {
   if (e.key === 'Tab') tabbing(true); const m = e.ctrlKey || e.metaKey, typing = /^(INPUT|TEXTAREA)$/.test(e.target.nodeName) || e.target.isContentEditable, c = e.code, one = sel.size === 1 && [...sel][0];
   if (M && !m && !typing && menuKey(e)) return;
-  if (e.key === 'Escape') { if (T) endText(true); else if (M) closeSlash(); else if (!pop.hidden) closePop(); else if (!$('#find').hidden) closePanel($('#find')); else if (!$('#bin').hidden) closePanel($('#bin')); else if (act) { cancelAct(); touch(); } else if (pen.on) setPen(false); else if (pickMode) setPick(false); else if (sel.size) select([]); else if (S) leave(); return; }
+  if (e.key === 'Escape') { if (T) endText(true); else if (M) closeSlash(); else if (!pop.hidden) closePop(); else if (risen()) rise(false); else if (!$('#find').hidden) closePanel($('#find')); else if (!$('#bin').hidden) closePanel($('#bin')); else if (act) { cancelAct(); touch(); } else if (pen.on) setPen(false); else if (pickMode) setPick(false); else if (sel.size) select([]); else if (S) leave(); return; }
   if (typing || locked || !$('#find').hidden || !$('#bin').hidden) return;
   if (c === 'Space') { if (e.target.nodeName !== 'BUTTON') { e.preventDefault(); space = true; } } else if (m && c === 'KeyZ') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (m && c === 'KeyY') { e.preventDefault(); redo(); } else if (m && c === 'KeyA') { e.preventDefault(); select(allHere().map(i => i.id)); } else if (m && c === 'KeyD') { e.preventDefault(); if (sel.size) duplicate(); } else if (m && c === 'KeyF') { e.preventDefault(); $('#b-find').click(); }
   else if (!m && (e.key === '/' || e.key === '\\')) { e.preventDefault(); const p = mouse && mouse.y > topIn() ? mouse : { x: W / 2, y: midY() }; select([]); openSlash('add', null, null, '', { left: p.x, right: p.x, top: p.y, bottom: p.y }); M.at = toWorld(p.x, p.y); }
@@ -1218,7 +1248,7 @@ async function boot(d) {
     if (site && Array.isArray(d?.steps)) { d.steps.forEach((l, i) => (i ? future : hist).push(...l.map(([sp, c]) => Object.assign(c, { sp })))); syncDock(); }
     if (d?.open && alive(d.open)) { if (okCam(d.inner)) cams.set(d.open, d.inner); enter(d.open, { flat: true }); }
   };
-  use('assets')?.then(a => { assets = a; }); use('downloads')?.then(s => { saver = s; }); db = await use('db'); const user = await use('user'); if (user && !(await user.isOwner()) && (await user.can('data.write')) !== null) { locked = true; ready = true; doc.body.classList.add('locked'); for (const s of ['#dock', '#tools', '#zoom']) $(s).hidden = true; hint(); $('#state').textContent = ''; return; }
+  use('assets')?.then(a => { assets = a; }); use('downloads')?.then(s => { saver = s; }); db = await use('db'); const user = await use('user'); if (user && !(await user.isOwner()) && (await user.can('data.write')) !== null) { locked = true; ready = true; doc.body.classList.add('locked'); for (const s of ['#plus', '#dock', '#tools', '#zoom']) $(s).hidden = true; hint(); $('#state').textContent = ''; return; }
   if (!db) { open(); return; } let first = true; const slow = setTimeout(() => { if (first) $('#hint-load').textContent = 'Доска ещё загружается. Проверьте связь, она откроется сама.'; }, 10000);
   db.collection('items').onSnapshot(s => {
     for (const c of s.docChanges()) { const id = c.doc.id, raw = c.type === 'removed' ? null : c.doc.data(); if (held(id)) { late.set(id, raw); continue; } late.delete(id); if (raw) take(id, raw); else dropLocal(id); }
@@ -1227,7 +1257,7 @@ async function boot(d) {
     recount(); if (S && !reach(items.get(S))) { go(null); toast('Эту карточку удалили на другом устройстве'); } for (const id of [...sel]) if (!alive(id)) { select([...sel].filter(alive)); break; } if (ready) hint(); touch();
   }, () => { clearTimeout(slow); if (first) { $('#hint-load').textContent = 'Доска не загрузилась. Обновите страницу.'; } else { offline = true; showState(); } });
 }
-doc.fonts?.ready?.then(() => { if (S) fitTitle(); wordWs.clear(); for (const [id, n] of nodes) { const it = items.get(id); if (it?.k === 'memo') fitMemo(n); else if (isCard(it)) repaint(id); } touch(); });
+if (doc.fonts?.load) { Promise.all(['Я', 'A'].map(t => doc.fonts.load(FACE, t))).catch(() => {}).then(() => { faced = true; refit(); }); doc.fonts.addEventListener?.('loadingdone', () => { if (faced) refit(); }); }
 const start = d => boot(d).catch(() => { $('#hint-load').textContent = 'Доска не загрузилась. Обновите страницу.'; });
 /* Сайт раз в час обновляет себя сам, чтобы взять новый ключ к Диску. «Отменить» после этого должно работать как раньше */
 const stepsOut = () => [hist, future].map(l => l.filter(c => !inVault(c.sp)).slice(-60).map(c => [c.sp, JSON.parse(JSON.stringify(c, (k, v) => k[0] === '_' ? undefined : v))]));

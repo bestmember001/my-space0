@@ -214,6 +214,7 @@ button,input,textarea{font:inherit;color:inherit}button{border:0;background:none
 <div id="tools"><button class="sq" id="b-find" title="Найти карточку" aria-label="Найти карточку"><svg class="i"><use href="#i-find"/></svg></button><button class="sq" id="b-bin" title="Корзина" aria-label="Корзина"><svg class="i"><use href="#i-bin"/></svg></button></div>
 <div id="zoom" role="group" aria-label="Масштаб"><button id="z-in" title="Приблизить" aria-label="Приблизить"><svg class="i"><use href="#i-plus"/></svg></button><button id="z-val" title="Вернуть 100%">100%</button><button id="z-out" title="Отдалить" aria-label="Отдалить"><svg class="i"><use href="#i-minus"/></svg></button><button id="z-fit" title="Показать всю доску" aria-label="Показать всю доску"><svg class="i"><use href="#i-fit"/></svg></button></div>
 <button id="back" hidden><svg class="i"><use href="#i-up"/></svg>К карточкам</button>
+<button id="plus" title="Добавить" aria-label="Добавить" aria-expanded="false" aria-controls="dock"><svg class="i"><use href="#i-plus"/></svg></button>
 <nav id="dock" aria-label="Добавить на доску">
 <button id="add" class="main"><svg class="i"><use href="#i-card"/></svg>Карточка</button>
 <button id="add-memo"><svg class="i"><use href="#i-memo"/></svg>Заметка</button>
@@ -227,7 +228,7 @@ button,input,textarea{font:inherit;color:inherit}button{border:0;background:none
 </nav>
 <nav id="ctx" aria-label="Действия с выбранным" hidden></nav>
 <nav id="pens" aria-label="Рисование" hidden><div class="kit"><button data-tool="pen"><svg class="i"><use href="#i-nib"/></svg>Ручка</button><button data-tool="mark"><svg class="i"><use href="#i-mark"/></svg>Маркер</button><button data-tool="wipe"><svg class="i"><use href="#i-wipe"/></svg>Ластик</button></div><div class="pots" role="group" aria-label="Цвет и толщина"></div><div class="end"><button id="p-undo" title="Отменить" aria-label="Отменить" disabled><svg class="i"><use href="#i-undo"/></svg></button><button id="p-done">Готово</button></div></nav>
-<div id="hint"><p id="hint-load">Открываю доску</p><section id="hint-empty" hidden style="display:grid;gap:18px;justify-items:center"><h1>Чистый лист во все стороны</h1><p>Положите сюда первую карточку. Дальше её можно двигать, увеличивать и собирать с другими в группы.</p><div><button class="btn" id="e-add">Новая карточка</button><button class="btn two" id="e-file">Фото или файл</button></div></section><section id="hint-in" hidden><p style="margin:0">Здесь такая же бесконечная доска. Добавьте карточку, заметку, текст или фото кнопками внизу.</p></section><section id="hint-lock" hidden><h1>Личная доска</h1><p style="margin-top:12px">Её содержимое видит только владелец.</p></section></div>
+<div id="hint"><p id="hint-load">Открываю доску</p><section id="hint-empty" hidden style="display:grid;gap:18px;justify-items:center"><h1>Чистый лист во все стороны</h1><p>Положите сюда первую карточку. Дальше её можно двигать, увеличивать и собирать с другими в группы.</p><div><button class="btn" id="e-add">Новая карточка</button><button class="btn two" id="e-file">Фото или файл</button></div></section><section id="hint-in" hidden><p style="margin:0">Здесь такая же бесконечная доска. Нажмите плюс внизу и добавьте карточку, заметку, текст или фото.</p></section><section id="hint-lock" hidden><h1>Личная доска</h1><p style="margin-top:12px">Её содержимое видит только владелец.</p></section></div>
 
 <style>
 .scrim{position:absolute;inset:0;background:var(--shade)}
@@ -254,6 +255,20 @@ button,input,textarea{font:inherit;color:inherit}button{border:0;background:none
 #bin .foot{padding:10px 18px 16px;border-top:1px solid var(--edge)}
 #drop{position:fixed;inset:12px;z-index:50;border:4px dashed var(--pen);border-radius:24px;display:grid;place-items:center;font-size:26px;font-weight:700;background:color-mix(in srgb,var(--paper) 82%,transparent);pointer-events:none}
 
+#plus{position:fixed;z-index:5;left:0;right:0;margin-inline:auto;bottom:calc(16px + env(safe-area-inset-bottom,0px));width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:var(--bar);color:var(--bar-ink);box-shadow:0 14px 30px -14px var(--shade);user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#plus .i{width:28px;height:28px;stroke-width:2;transition:transform .2s cubic-bezier(.2,.8,.25,1)}body.risen #plus .i{transform:rotate(45deg)}#plus:focus-visible{outline-offset:3px}
+#dock{bottom:calc(84px + env(safe-area-inset-bottom,0px));opacity:0;visibility:hidden;transform:translateY(14px) scale(.97);transform-origin:50% 100%;transition:opacity .14s,transform .2s cubic-bezier(.2,.8,.25,1),visibility 0s .2s}
+body.risen #dock{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+body:is(.drawing,.picking) #plus{display:none}#toast{transition:bottom .2s}body.risen #toast{bottom:calc(168px + env(safe-area-inset-bottom,0px))}
+@media (max-width:919px){#zoom{transition:opacity .14s}body.risen #zoom{opacity:0;pointer-events:none}}
+@media (max-width:759px){body:is(.typing,.has-sel) #plus{display:none}}
+@media (min-width:760px){#dock{transform:translateY(14px) scale(.97)}body.risen #dock{transform:none}}
+@media (max-width:559px){#zoom{bottom:calc(100px + env(safe-area-inset-bottom,0px))}body #toast{bottom:calc(98px + env(safe-area-inset-bottom,0px))}body.drawing #toast{bottom:calc(138px + env(safe-area-inset-bottom,0px))}body.risen #toast{bottom:calc(208px + env(safe-area-inset-bottom,0px))}}
+/* ---------- слова в названиях не рвутся по буквам ---------- */
+.card:not(.photo) h3{overflow-wrap:normal;word-break:normal;hyphens:manual;-webkit-hyphens:manual}.card.cut h3{overflow-wrap:anywhere}
+.card.memo:not(.far) h3,.card.file:not(.solid):not(.far) h3{font-size:var(--fs)}
+.card.file.far:not(.solid) h3{font-size:min(calc(var(--w)*.11),var(--fm));-webkit-line-clamp:2}.card.text.tight{width:min-content!important}.card.text.tight .tx{overflow-wrap:normal}.card.memo.slim .tx{hyphens:auto;-webkit-hyphens:auto}
+
 /* Вход. Та же бумага в клетку, поверх неё одна карточка */
 #gate{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:var(--paper);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:28px 28px;user-select:none;-webkit-user-select:none}
 #gate>div{width:min(400px,100%);background:var(--card);border-radius:20px;overflow:hidden;box-shadow:0 0 0 1px var(--edge),0 30px 60px -30px var(--shade);padding-bottom:28px;text-align:left}#gate i{display:block;height:148px;background:radial-gradient(circle at 74% 38%,#ffe9a8 0 26px,transparent 27px),radial-gradient(120% 90% at 18% 118%,#0f2a96 0 48%,transparent 48.5%),radial-gradient(120% 90% at 86% 128%,#5b83f5 0 50%,transparent 50.5%),#2f57e6}
@@ -271,7 +286,7 @@ body.gated>:not(#gate){visibility:hidden}
 <input type="file" id="in-board" multiple hidden>
 <input type="file" id="in-img" hidden accept="image/png,image/jpeg,image/webp,image/gif">
 <main id="gate" hidden><div><i aria-hidden="true"></i><h1></h1><p></p><a class="btn" href="./"></a></div></main>
-<script src="cloud.js?v=4637b087e748"></script>
-<script src="app.js?v=4637b087e748"></script>
+<script src="cloud.js?v=74bfb47165ed"></script>
+<script src="app.js?v=74bfb47165ed"></script>
 </body>
 </html>
