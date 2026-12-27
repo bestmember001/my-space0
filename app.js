@@ -239,7 +239,7 @@ const mount = it => { const n = el('article'); n.dataset.id = it.id; n.tabIndex 
 const place = (n, it) => { if (it) n.style.transform = `translate(${(it.x - O.x) * R}px,${(it.y - O.y) * R}px) scale(${it.s * R})`; };
 const repaint = id => { const n = nodes.get(id), it = items.get(id); if (n && it) { paint(n, it); place(n, it); if (it.k === 'memo') fitMemo(n, it); } touch(); };
 const label = it => it.t || (it.a?.name && it.k === 'file' ? it.a.name : '');
-const kindName = a => !a ? '' : a.type === 'application/pdf' ? 'PDF' : a.type.startsWith('video/') ? 'Видео' : a.type.startsWith('audio/') ? 'Звук' : a.type.startsWith('image/') ? '' : (/\.([a-zа-яё0-9]{1,5})$/i.exec(a.name || '')?.[1] || 'Файл').toUpperCase();
+const kindName = a => !a ? '' : a.type === 'application/pdf' ? 'PDF' : a.type.startsWith('video/') ? 'Видео' : a.type.startsWith('audio/') ? 'Звук' : (/\.([a-zа-яё0-9]{1,5})$/i.exec(a.name || '')?.[1] || 'Файл').toUpperCase();
 /* Картинка предмета: сам снимок, кадр видео, первая страница документа или фото, которое поставили на карточку */
 function coverInto(box, it) { const id = it.k === 'photo' ? (it.a?.p || it.a?.id) : (it.ci || it.a?.p), src = it._src || (id && blob(id)); if (!src) return; const im = el('img'); im.alt = ''; im.draggable = false; im.decoding = 'async'; im.src = src; im.onerror = () => im.remove(); box.append(im); }
 /* Название карточки стоит посередине. Короткое крупно, длинное мельче, чтобы поместилось целиком и слова не рвались. Ширина слов меряется настоящим шрифтом */
@@ -259,7 +259,7 @@ function paint(n, it) {
     n.className = `card memo${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}${mine ? ' busy' : ''}`; for (const [k, v] of [['--w', it.w + 'px'], ['--h', it.h + 'px'], ['--bg', PAL[it.c].bg], ['--on', PAL[it.c].on]]) n.style.setProperty(k, v); n.style.zIndex = it.z; n.setAttribute('aria-label', 'Заметка: ' + (it.nm || it.t.slice(0, 80)));
     if (!mine) { const x = el('div', it.t || it.r ? 'tx' : 'tx none'); x.append(...linesOf(it).map(mkBlock)); const bar = el('div', 'bar'); bar.append(el('b')); n.replaceChildren(el('h3', it.nm ? '' : 'no', it.nm || 'Без названия'), x, bar); } return;
   }
-  if (mine) return; const p = PAL[it.c], flat = isCard(it), pic = !flat || it.ci, name = label(it), kd = kindName(it.a);
+  if (mine) return; const p = PAL[it.c], flat = isCard(it), pic = !flat || it.ci, name = label(it), kd = it.k === 'photo' ? '' : kindName(it.a);
   n.className = `card ${it.k}${flat ? ' solid' : ''}${flat && it.v < 0 ? ' plain' : ''}${pic ? ' pic' : ''}${name ? '' : ' bare'}${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}`;
   n.style.setProperty('--w', it.w + 'px'); n.style.setProperty('--h', it.h + 'px'); n.style.setProperty('--bg', p.bg); n.style.setProperty('--on', p.on); n.style.setProperty('--fs', nameSize(name || 'Без названия', it.w, it.h)); n.style.zIndex = it.z;
   n.setAttribute('aria-label', name || (it.k === 'photo' ? 'Фото' : 'Карточка без названия')); const txt = el('div', 'txt'); txt.append(el('h3', name ? '' : 'no', name || 'Без названия')); n.replaceChildren(txt);
@@ -327,7 +327,7 @@ function select(ids) {
 const toggle = id => select(sel.has(id) ? [...sel].filter(x => x !== id) : [...sel, id]);
 function renderCtx() {
   const ids = [...sel], one = ids.length === 1 ? items.get(ids[0]) : null, g = isGroup(one), a = []; closePop(); doc.body.classList.toggle('has-sel', ids.length > 0); ctx.hidden = !ids.length && !pickMode; if (ctx.hidden) return; if (pickMode) doc.body.classList.add('has-sel');
-  if (one && !g && one.k !== 'ink') a.push(...(one.k === 'memo' ? [['line', 'Писать', () => editText(one.id)], ['name', 'Имя', () => editText(one.id, false, null, true)]] : one.k === 'text' ? [['name', 'Изменить', () => editText(one.id)]] : [['open', 'Открыть', () => enter(one.id)]]));
+  if (one && !g && one.k !== 'ink') a.push(...(one.k === 'memo' ? [['line', 'Писать', () => editText(one.id)], ['name', 'Имя', () => editText(one.id, false, null, true)]] : one.k === 'text' ? [['name', 'Изменить', () => editText(one.id)]] : [['open', /^video\//.test(one.a?.type) ? 'Смотреть' : /^audio\//.test(one.a?.type) ? 'Слушать' : 'Открыть', () => enter(one.id)]]));
   if (g) a.push(['name', 'Имя', () => rename(one.id)]);
   if (ids.length > 1 && ids.some(i => !isGroup(items.get(i)))) a.push(['group', 'В группу', makeGroup]);
   if (!(one && one.k === 'photo')) a.push(['color', 'Цвет', e => openPop(e.currentTarget, [...sel])]);
@@ -752,12 +752,17 @@ async function upload(b, type, progress) {
 }
 const toBlob = (c, t, q) => new Promise(r => c.toBlob(r, t, q));
 async function shrink(src, w, h, max, alpha) { const k = Math.min(1, max / Math.max(w, h)), c = el('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); let b = alpha ? await toBlob(c, 'image/webp', .85) : null; if (!b || b.type !== 'image/webp') b = await toBlob(c, alpha ? 'image/png' : 'image/jpeg', .84); return b; }
-async function lookImage(f) { try { const m = await createImageBitmap(f); const r = { w: m.width, h: m.height, prev: null }; if (Math.max(m.width, m.height) > 1500 && f.type !== 'image/gif') r.prev = await shrink(m, m.width, m.height, 1200, f.type !== 'image/jpeg'); m.close?.(); return r; } catch { return new Promise(r => { const i = new Image(); i.onload = () => r({ w: i.naturalWidth || 800, h: i.naturalHeight || 600, prev: null }); i.onerror = () => r(null); i.src = URL.createObjectURL(f); }); } }
+/* Для доски из снимка делается лёгкая картинка. Формат айфона HEIC понимает не каждый браузер, поэтому ему такая картинка нужна всегда, а сам снимок лежит нетронутым */
+async function lookImage(f) {
+  const web = /^image\/(png|jpeg|webp|gif|svg\+xml|avif)$/.test(f.type), small = async (m, w, h) => ({ w, h, prev: (Math.max(w, h) > 1500 && f.type !== 'image/gif') || !web ? await shrink(m, w, h, 1200, web && f.type !== 'image/jpeg') : null });
+  try { const m = await createImageBitmap(f), r = await small(m, m.width, m.height); m.close?.(); return r; }
+  catch { return new Promise(r => { const i = new Image(), u = URL.createObjectURL(f), end = v => { URL.revokeObjectURL(u); r(v); }; i.onload = () => { const w = i.naturalWidth || 800, h = i.naturalHeight || 600; small(i, w, h).then(end, () => end(web ? { w, h, prev: null } : null)); }; i.onerror = () => end(null); i.src = u; }); }
+}
 function lookVideo(f) { return new Promise(res => { const v = el('video'), u = URL.createObjectURL(f), t = setTimeout(() => res({ prev: null }), 5000); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.onloadeddata = () => { v.currentTime = Math.min(.4, (v.duration || 1) / 3); }; v.onseeked = async () => { clearTimeout(t); try { res({ w: v.videoWidth, h: v.videoHeight, prev: await shrink(v, v.videoWidth, v.videoHeight, 900) }); } catch { res({ prev: null }); } URL.revokeObjectURL(u); }; v.onerror = () => { clearTimeout(t); res({ prev: null }); }; v.src = u; }); }
 let pdfLib = null; const pdf = async () => { if (!pdfLib) { pdfLib = await import(new URL('pdf/pdf.js', doc.baseURI).href); pdfLib.GlobalWorkerOptions.workerSrc = new URL('pdf/pdf.worker.js', doc.baseURI).href; } return pdfLib; };
 async function lookPdf(f) { try { const d = await (await pdf()).getDocument({ data: await f.arrayBuffer() }).promise, p = await d.getPage(1), v0 = p.getViewport({ scale: 1 }), v = p.getViewport({ scale: 700 / v0.width }), c = el('canvas'); c.width = v.width; c.height = v.height; await p.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: v }).promise; const b = await toBlob(c, 'image/jpeg', .85); d.destroy?.(); return { w: v.width, h: v.height, prev: b }; } catch { return { prev: null }; } }
 async function uploadImage(f) { const l = await lookImage(f); if (!l) { toast('Это фото не открылось. Подойдут JPEG, PNG, WebP и GIF'); return null; } const p = l.prev ? await upload(l.prev, l.prev.type) : null; if (l.prev && !p) return null; const o = await upload(f, f.type); return o ? { id: o.id, p: p?.id || null, w: l.w, h: l.h, type: f.type, name: f.name || 'Фото', size: f.size } : null; }
-const typeOf = f => { const x = (f.name || '').split('.').pop().toLowerCase(); return f.type && f.type !== 'application/octet-stream' && x !== 'md' ? f.type : ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', mp4: 'video/mp4', webm: 'video/webm', pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain' })[x] || f.type || ''; };
+const typeOf = f => { const x = (f.name || '').split('.').pop().toLowerCase(); return f.type && f.type !== 'application/octet-stream' && x !== 'md' ? f.type : ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', heic: 'image/heic', heif: 'image/heif', avif: 'image/avif', mp4: 'video/mp4', m4v: 'video/x-m4v', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain' })[x] || f.type || ''; };
 /* Снимки и документы ложатся на ту доску, что открыта сейчас. Если за время загрузки ушли на другую, они всё равно попадут сюда */
 async function addFiles(files, at) {
   const list = [...files], bad = [], me = S; if (!list.length) return; endText(); const s = newScale(), cols = Math.ceil(Math.sqrt(list.length)), gap = 26 * s, jobs = []; let c = at, made = [];
@@ -766,8 +771,8 @@ async function addFiles(files, at) {
   for (const raw of list) {
     const type = typeOf(raw), f = raw.type === type ? raw : new File([raw], raw.name || 'Файл', { type }), name = f.name.replace(/\.[^.]+$/, '');
     if (type === 'text/plain' && f.size < 1e6) { const b = parseText(await f.text()), t = isHead(b[0]) ? plain(b.shift()) : name, l = memoWith(b, { p: me, x: 0, y: 0, s, nm: t }), q = step(420, l.reduce((h, i) => h + i.h + 24, -24)); for (const i of l) { i.x += q.x; i.y += q.y; i.g = homeGroup(i); } commit(new Map(l.map(i => [i.id, null]))); made.push(...l); continue; }
-    const img = /^image\/(png|jpeg|webp|gif|svg\+xml)$/.test(type), vid = /^video\/(mp4|webm)$/.test(type); const doc1 = type === 'application/pdf'; if (!img && !vid && !doc1 && !site) { bad.push(f.name); continue; } if (f.size > LIMIT) { toast(whyNot.too_large); continue; }
-    const l = img ? await lookImage(f) : vid ? await lookVideo(f) : doc1 && f.size < 2e8 ? await lookPdf(f) : { prev: null }; if (!l) { bad.push(f.name); continue; }
+    let img = (site ? /^image\// : /^image\/(png|jpeg|webp|gif|svg\+xml)$/).test(type); const vid = (site ? /^video\// : /^video\/(mp4|webm)$/).test(type), doc1 = type === 'application/pdf'; if (!img && !vid && !doc1 && !site) { bad.push(f.name); continue; } if (f.size > LIMIT) { toast(whyNot.too_large); continue; }
+    let l = img ? await lookImage(f) : vid ? await lookVideo(f) : doc1 && f.size < 2e8 ? await lookPdf(f) : { prev: null }; if (!l && site) { img = false; l = { prev: null }; } if (!l) { bad.push(f.name); continue; }
     const r = img ? clamp(l.h / l.w, .3, 2.6) : 0, w = img ? (r > 1 ? 250 : 320) : CW, h = img ? Math.round(w * r) : CH, it = put({ k: img ? 'photo' : 'file', ...step(w, h), w, h, s, c: vid ? 'plum' : 'slate', v: 0, mv: 1, _up: true, _src: img || l.prev ? URL.createObjectURL(l.prev || f) : '' }); if (!img) it.t = name; made.push(it); hint(); touch(); jobs.push([it, f, l]);
   }
   if (made.length && S === me) { const b = bounds(made), a = toScreen(b.x, b.y), z = toScreen(b.x + b.w, b.y + b.h); if (a.x < 0 || a.y < topIn() + 60 || z.x > W || z.y > H - foot() + 8) flyTo(made.length === 1 ? viewOf(made[0]) : camFor(b, cam.z)); }
@@ -798,7 +803,7 @@ function go(id) {
 }
 /* Войти в карточку. Доска вырастает из неё, а при выходе уменьшается обратно */
 function enter(id, o = {}) {
-  const it = items.get(id); if (!roomy(it) || it._up || !reach(it)) return; const r = !o.flat && nodes.get(id)?.getBoundingClientRect(), seen = cams.has(id) || camsKept.has(id); go(id);
+  const it = items.get(id); if (!roomy(it) || it._up || !reach(it)) return; const r = !o.flat && nodes.get(id)?.getBoundingClientRect(), seen = cams.has(id) || camsKept.has(id); go(id); if (!o.flat && !o.goto) stage?.n.querySelector('video,audio')?.play().catch(() => {});  /* видео и звук запускаются сразу */
   if (r) grow([{ transform: `translate(${r.left}px,${r.top}px) scale(${r.width / W},${r.height / H})`, opacity: .15 }, { transform: 'none', opacity: 1 }]);
   adopt(id).then(moved => { if (S !== id) return; if (moved && !seen) { first0(); rebase(); } hint(); touch(); if (o.goto && here(items.get(o.goto) || {})) { const i = items.get(o.goto); select([i.id]); flyTo(viewOf(i), 0); } });
 }
@@ -828,8 +833,8 @@ $('#h-back').onclick = leave; $('#h-set').onclick = e => { endText(); select([])
 /* Снимок, видео или документ лежит на своей доске в самом начале, вокруг него можно писать и класть карточки */
 function setStage(it) {
   const a = it.a, n = el('div', 'stage'), box = { k: 'stage', x: 0, y: 0, w: 900, h: 600, s: 1 }, me = stage = { n, box, off() { n.remove(); this.io?.disconnect(); this.doc?.destroy?.(); n.querySelector('video')?.pause(); } }, r = a.w && a.h ? a.h / a.w : 0;
-  if (it.k === 'photo') { box.w = r > 1.3 ? 640 : 900; box.h = Math.round(box.w * (r || .66)); const i = el('img'); i.src = blob(a.id); i.alt = it.t || 'Фото'; i.draggable = false; if (!r) i.onload = () => { box.h = box.w * i.naturalHeight / i.naturalWidth; n.style.height = box.h + 'px'; touch(); }; n.append(i); }
-  else if (a.type.startsWith('video/')) { box.w = r > 1.3 ? 560 : 900; box.h = Math.round(box.w * (r || .5625)); const v = el('video'); v.controls = true; v.playsInline = true; v.preload = 'metadata'; v.src = blob(a.id); if (a.p) v.poster = blob(a.p); n.append(v); }
+  if (it.k === 'photo') { box.w = r > 1.3 ? 640 : 900; box.h = Math.round(box.w * (r || .66)); const i = el('img'); i.src = blob(a.id); if (a.p) i.onerror = () => { i.onerror = null; i.src = blob(a.p); }; i.alt = it.t || 'Фото'; i.draggable = false; if (!r) i.onload = () => { box.h = box.w * i.naturalHeight / i.naturalWidth; n.style.height = box.h + 'px'; touch(); }; n.append(i); }
+  else if (a.type.startsWith('video/')) { box.w = r > 1.3 ? 560 : 900; box.h = Math.round(box.w * (r || .5625)); const v = el('video'); v.controls = true; v.playsInline = true; v.preload = 'metadata'; v.src = blob(a.id); if (a.p) v.poster = blob(a.p); v.onerror = async () => { const r = await fetch(blob(a.id), { headers: { range: 'bytes=0-1' } }).catch(() => null); if (stage === me) { n.classList.add('any'); n.replaceChildren(el('p', '', r?.ok ? 'Это видео в таком браузере не играет. Скачайте его через шестерёнку вверху.' : 'Видео не загрузилось. Проверьте связь и откройте ещё раз.')); } }; n.append(v); }
   else if (a.type.startsWith('audio/')) { box.w = 620; box.h = 96; n.classList.add('doc'); const v = el('audio'); v.controls = true; v.preload = 'metadata'; v.src = blob(a.id); n.append(v); }
   else if (a.type !== 'application/pdf') { box.w = 620; box.h = 250; n.classList.add('doc', 'any'); const b = el('button', 'btn', 'Скачать файл'); b.onclick = () => saveAs(); n.append(el('p', '', `${a.name}, ${sizeOf(a.size)}. Такие файлы доска хранит, но показать внутри не может.`), b); }
   else { box.w = 760; box.h = Math.round(760 * (r || 1.414)); n.classList.add('doc'); n.append(el('p', '', 'Открываю документ')); showPdf(me, a); }
