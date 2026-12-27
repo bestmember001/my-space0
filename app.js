@@ -24,32 +24,20 @@ const icon = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>
 const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c;
 
-/* ---------- Цвета и рисунки обложек ---------- */
+/* ---------- Цвета ---------- */
 const PAL = {
-  cobalt: { n: 'Кобальт', bg: '#2f57e6', a: '#1b369f', b: '#9dbcff', k: '#ffd9e0', on: '#fff' },
-  tomato: { n: 'Томат', bg: '#ee4f3b', a: '#ae2730', b: '#ffb7a2', k: '#fff0df', on: '#fff' },
-  sun: { n: 'Солнце', bg: '#ffc63d', a: '#ec8420', b: '#ffecb8', k: '#fff', on: '#2c1c04' },
-  grass: { n: 'Трава', bg: '#2c9f68', a: '#0f6146', b: '#aae5bd', k: '#fff2c2', on: '#fff' },
-  rose: { n: 'Роза', bg: '#f79dbd', a: '#d64c7d', b: '#ffe1ea', k: '#fff', on: '#3c0d23' },
-  sky: { n: 'Небо', bg: '#83ccf5', a: '#2f83c8', b: '#e0f4ff', k: '#fff', on: '#052840' },
-  plum: { n: 'Слива', bg: '#74459f', a: '#41206a', b: '#d3b7ee', k: '#ffd9ea', on: '#fff' },
-  slate: { n: 'Графит', bg: '#474e69', a: '#262b40', b: '#a3abc6', k: '#eceffa', on: '#fff' }
+  cobalt: { n: 'Кобальт', bg: '#2f57e6', on: '#fff' },
+  tomato: { n: 'Томат', bg: '#ee4f3b', on: '#fff' },
+  sun: { n: 'Солнце', bg: '#ffc63d', on: '#2c1c04' },
+  grass: { n: 'Трава', bg: '#2c9f68', on: '#fff' },
+  rose: { n: 'Роза', bg: '#f79dbd', on: '#3c0d23' },
+  sky: { n: 'Небо', bg: '#83ccf5', on: '#052840' },
+  plum: { n: 'Слива', bg: '#74459f', on: '#fff' },
+  slate: { n: 'Графит', bg: '#474e69', on: '#fff' }
 };
 const HUES = Object.keys(PAL);
 /* Цвет надписи: на белой бумаге и на ночной */
 const INKS = { cobalt: ['#2342c4', '#9dbcff'], tomato: ['#c9342a', '#ffb7a2'], sun: ['#b86408', '#ffd873'], grass: ['#147a55', '#aae5bd'], rose: ['#c93a6e', '#ffc4d8'], sky: ['#1f6fb0', '#a9dcfa'], plum: ['#65358f', '#d3b7ee'], slate: ['#1a1e3a', '#f1f3ff'] };
-const wave = (y, c) => `<path d="M-4 ${y}q41-34 82 0t82 0 82 0 82 0V204H-4Z" fill="${c}"/>`;
-const DRAW = [
-  p => `<circle cx="238" cy="62" r="32" fill="${p.k}"/><path d="M-4 138C44 78 108 84 160 126S276 170 324 104V204H-4Z" fill="${p.a}"/><path d="M-4 176C60 132 122 146 184 170S290 190 324 158V204H-4Z" fill="${p.b}"/>`,
-  p => [[168, p.a], [126, p.b], [84, p.bg], [44, p.k]].map(([r, c]) => `<circle cx="160" cy="204" r="${r}" fill="${c}"/>`).join(''),
-  p => wave(66, p.b) + wave(112, p.a) + wave(160, p.k),
-  p => `<path d="M70 204C22 132 52 58 132 22C162 96 140 164 70 204Z" fill="${p.b}"/><path d="M78 196C92 142 108 92 128 36M200 196C224 158 250 118 278 80" fill="none" stroke="${p.bg}" stroke-width="5"/><path d="M190 204C168 140 206 84 284 70C292 138 258 188 190 204Z" fill="${p.a}"/><path d="M200 196C224 158 250 118 278 80" fill="none" stroke="${p.bg}" stroke-width="5"/><circle cx="220" cy="34" r="14" fill="${p.k}"/>`,
-  p => `<path d="M0 204V148H64V114H128V80H192V46H256V12H324V204Z" fill="${p.a}"/><path d="M0 204V182H64V154H128V126H192V98H256V70H324V204Z" fill="${p.b}"/><circle cx="58" cy="56" r="26" fill="${p.k}"/>`,
-  p => `<circle cx="92" cy="150" r="104" fill="${p.a}"/><circle cx="232" cy="70" r="82" fill="${p.b}"/><circle cx="198" cy="176" r="44" fill="${p.k}"/>`,
-  p => Array.from({ length: 9 }, (_, i) => { const q = d => { const r = d * Math.PI / 180; return `${(160 + 340 * Math.cos(r)).toFixed(0)} ${(206 - 340 * Math.sin(r)).toFixed(0)}`; }; return `<path d="M160 206L${q(i * 20)}L${q(i * 20 + 20)}Z" fill="${i % 2 ? p.b : p.a}"/>`; }).join('') + `<circle cx="160" cy="206" r="58" fill="${p.k}"/>`,
-  p => [[20, 86, 66, p.a], [92, 44, 76, p.b], [174, 108, 56, p.a], [236, 66, 62, p.b]].map(([x, y, w, c]) => `<path d="M${x} ${y}h${w}V204h${-w}Z" fill="${c}"/>` + [0, 1, 2, 3].map(r => [0, 1].map(k => y + 16 + r * 32 < 190 ? `<rect x="${x + 12 + k * (w - 38)}" y="${y + 16 + r * 32}" width="14" height="16" fill="${(r + k + x) % 3 ? p.k : p.bg}"/>` : '').join('')).join('')).join('')
-];
-const drawing = (c, v) => { const p = PAL[c]; return `<svg viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="320" height="200" fill="${p.bg}"/>${DRAW[v % DRAW.length](p)}</svg>`; };
 
 /* ---------- Состояние ---------- */
 const CW = 260, CH = 290, TINY = 34, HUGE = 3e4, TEXT = 30, DOC = .6, ZMIN = 1e-15, ZMAX = 1e12;
@@ -57,7 +45,7 @@ const KEYS = ['k', 'x', 'y', 'w', 'h', 's', 'z', 't', 'c', 'v', 'g', 'pv', 'n', 
 const items = new Map(), nodes = new Map(), gnodes = new Map(), sel = new Set(), bodies = new Map(), late = new Map();
 const cam = { x: 0, y: 0, z: 1 }, O = { x: 0, y: 0 };
 let S = null;  /* на какой мы доске: null основная, иначе id карточки, внутри которой мы находимся */
-let R = 1, W = 0, H = 0, dpr = 1, topZ = 1, counts = new Map(), kids = new Map(), ready = false, locked = false;
+let R = 1, W = 0, H = 0, dpr = 1, topZ = 1, counts = new Map(), ready = false, locked = false;
 let db = null, assets = null, saver = null, ink = {}, pickMode = false;
 const num = (v, d) => Number.isFinite(v) ? v : d;
 /* Виды предметов: note карточка, memo заметка, text надпись, ink рисунок, group группа, photo снимок, file документ или видео.
@@ -78,6 +66,8 @@ const pack = it => { const o = {}; for (const k of [...KEYS, 'u']) { const v = i
 const unit = i => i.k === 'text' && !i.b ? i.s / DOC : i.s;
 const words = i => i?.k === 'text' || i?.k === 'memo', glyph = i => (i.k === 'memo' ? 17 : TEXT) * i.s;  /* glyph: высота букв */
 const iw = i => i.w * i.s, ih = i => i.h * i.s, isGroup = i => i?.k === 'group', alive = id => { const i = items.get(id); return !!i && !i.d; };
+/* isCard: карточка одного сплошного цвета с названием посередине. Что внутри, на ней не видно. v меньше нуля: без цвета, как бумага. Файл без картинки выглядит так же */
+const isCard = i => i?.k === 'note' || (i?.k === 'file' && !i._src && !i.a?.p);
 const roomy = i => ['note', 'photo', 'file'].includes(i?.k);  /* внутри такого предмета есть своя доска */
 /* here: предмет лежит на той доске, которая сейчас открыта. reach: до него можно дойти, ни одна карточка по пути не удалена */
 const here = i => !i.d && i.p === S && !i.f, samePlace = (a, b) => a?.p === b?.p;
@@ -87,17 +77,8 @@ const members = g => [...items.values()].filter(i => i.g === g && !i.d);
 const expand = ids => { const r = new Set(ids); for (const id of ids) if (isGroup(items.get(id))) for (const m of members(id)) r.add(m.id); for (const i of items.values()) if (i.o && !i.d && r.has(i.o)) r.add(i.id); return [...r]; };
 /* Строки надписи: оформленные лежат в r, простые только в t */
 const linesOf = i => i.r || i.t.split('\n').map(l => ({ t: 'p', x: l ? [l] : [] }));
-/* counts: сколько предметов в группе. kids: что лежит внутри карточки, это видно на ней самой: начало текстов и цвета вложенных карточек */
-function recount() {
-  counts = new Map(); const was = kids, by = new Map(); kids = new Map();
-  for (const i of items.values()) { if (i.d || i.k === 'ink') continue; if (i.g) counts.set(i.g, (counts.get(i.g) || 0) + 1); if (i.p && !isGroup(i)) by.has(i.p) ? by.get(i.p).push(i) : by.set(i.p, [i]); }
-  for (const [p, l] of by) {
-    const cs = [], pv = []; let n = 0; l.sort((a, b) => a.y - b.y || a.x - b.x);
-    for (const i of l) if (!words(i)) { if (n++ < 5) cs.push(i.c); } else if (pv.length < 9) pv.push(...[...(i.nm ? [['h', i.nm.slice(0, 160)]] : []), ...digest(linesOf(i))].slice(0, 9 - pv.length));
-    kids.set(p, { cs, n, pv, sig: JSON.stringify([cs, n, pv]) });
-  }
-  for (const p of new Set([...was.keys(), ...kids.keys()])) if (was.get(p)?.sig !== kids.get(p)?.sig) repaint(p);
-}
+/* counts: сколько предметов в группе */
+function recount() { counts = new Map(); for (const i of items.values()) if (i.g && !i.d && i.k !== 'ink') counts.set(i.g, (counts.get(i.g) || 0) + 1); }
 const blob = id => (site ? '_blob/' : '/_blob/') + encodeURIComponent(id);
 const toWorld = (sx, sy) => ({ x: (sx - W / 2) / cam.z + cam.x, y: (sy - H / 2) / cam.z + cam.y });
 const toScreen = (x, y) => ({ x: (x - cam.x) * cam.z + W / 2, y: (y - cam.y) * cam.z + H / 2 });
@@ -224,14 +205,15 @@ function drawGrid() {
   c.globalAlpha = 1;
   grid._c = c;
 }
+const tone = it => isCard(it) && it.v >= 0 ? PAL[it.c].bg : ink.card;  /* цвет карточки на холсте, когда она совсем мелкая или огромная */
 function cull() {
   const a = toWorld(-W * .35, -H * .35), b = toWorld(W * 1.35, H * 1.35), seen = new Set(), c = grid._c, z = cam.z, fresh = [];
   for (const it of items.values()) {
     if (it.d || it.p !== S || it.f || it.k === 'group' || it.k === 'ink') continue; const w = iw(it), h = ih(it);
     if (T?.id === it.id) { seen.add(it.id); continue; } if (it.x > b.x || it.y > b.y || it.x + w < a.x || it.y + h < a.y) continue;
     if (it.k === 'text') { const f = TEXT * it.s * z; if (f > 5e3) continue; if (f < 3.2) { const s = toScreen(it.x, it.y); c.globalAlpha = .55; c.fillStyle = INKS[it.c][ink.dark ? 1 : 0]; if (h * z < 22) c.fillRect(s.x, s.y + h * z * .25, Math.max(5, w * z), Math.max(1.5, h * z * .5)); else { c.globalAlpha = .28; for (let y = 2; y < h * z - 2; y += 5) c.fillRect(s.x, s.y + y, w * z * (.62 + .38 * Math.abs(Math.sin(y * 7.3))), 1.6); } c.globalAlpha = 1; continue; } }
-    if (it.k !== 'text' && w * z > HUGE) { const s = toScreen(it.x, it.y), X = v => clamp(v, -9, W + 9), Y = v => clamp(v, -9, H + 9), l = X(s.x), t = Y(s.y), wide = X(s.x + w * z) - l; c.fillStyle = ink.card; c.fillRect(l, t, wide, Y(s.y + h * z) - t); if (it.v >= 0 || it.k === 'memo') { c.fillStyle = PAL[it.c].bg; c.fillRect(l, t, wide, Y(s.y + (it.k === 'memo' ? 44 * it.s : h * .44) * z) - t); } continue; }
-    if (it.k !== 'text' && w * z < TINY) { const s = toScreen(it.x, it.y), a = Math.max(5, w * z), b = Math.max(5, h * z), p = PAL[it.c]; c.fillStyle = p.bg; c.fillRect(s.x, s.y, a, b); if (it.k === 'memo') { if (b > 7) { c.fillStyle = ink.card; c.fillRect(s.x, s.y + 2, a, b - 2); } } else if (b > 11 && it.v >= 0) { c.fillStyle = p.b; c.fillRect(s.x, s.y, a, b * .44); } continue; }
+    if (it.k !== 'text' && w * z > HUGE) { const s = toScreen(it.x, it.y), X = v => clamp(v, -9, W + 9), Y = v => clamp(v, -9, H + 9), l = X(s.x), t = Y(s.y), wide = X(s.x + w * z) - l; c.fillStyle = tone(it); c.fillRect(l, t, wide, Y(s.y + h * z) - t); if (!isCard(it)) { c.fillStyle = PAL[it.c].bg; c.fillRect(l, t, wide, Y(s.y + (it.k === 'memo' ? 44 * it.s : h * .44) * z) - t); } continue; }
+    if (it.k !== 'text' && w * z < TINY) { const s = toScreen(it.x, it.y), a = Math.max(5, w * z), b = Math.max(5, h * z), plain = isCard(it) && it.v < 0; c.fillStyle = isCard(it) ? tone(it) : PAL[it.c].bg; c.fillRect(s.x, s.y, a, b); if (plain) { c.strokeStyle = ink.dark ? 'rgba(190,205,255,.4)' : 'rgba(26,30,58,.32)'; c.lineWidth = 1; c.strokeRect(s.x + .5, s.y + .5, a - 1, b - 1); } if (it.k === 'memo' && b > 7) { c.fillStyle = ink.card; c.fillRect(s.x, s.y + 2, a, b - 2); } continue; }
     seen.add(it.id); let n = nodes.get(it.id); if (!n) { n = mount(it); if (words(it)) fresh.push([it, n]); } const far = it.k !== 'text' && it.s * z < .5; if (far !== n._far) { n._far = far; n.classList.toggle('far', far); }
   }
   for (const [id, n] of nodes) if (!seen.has(id)) { n.remove(); nodes.delete(id); }
@@ -258,10 +240,14 @@ const place = (n, it) => { if (it) n.style.transform = `translate(${(it.x - O.x)
 const repaint = id => { const n = nodes.get(id), it = items.get(id); if (n && it) { paint(n, it); place(n, it); if (it.k === 'memo') fitMemo(n, it); } touch(); };
 const label = it => it.t || (it.a?.name && it.k === 'file' ? it.a.name : '');
 const kindName = a => !a ? '' : a.type === 'application/pdf' ? 'PDF' : a.type.startsWith('video/') ? 'Видео' : a.type.startsWith('audio/') ? 'Звук' : a.type.startsWith('image/') ? '' : (/\.([a-zа-яё0-9]{1,5})$/i.exec(a.name || '')?.[1] || 'Файл').toUpperCase();
-function coverInto(box, it) {
-  const id = it.k === 'photo' ? (it.a?.p || it.a?.id) : (it.ci || it.a?.p), src = it._src || (id && blob(id));
-  if (src) { const im = el('img'); im.alt = ''; im.draggable = false; im.decoding = 'async'; im.src = src; im.onerror = () => { im.replaceWith(doc.createRange().createContextualFragment(drawing(it.c, Math.max(0, it.v)))); }; box.append(im); }
-  else box.insertAdjacentHTML('beforeend', drawing(it.c, Math.max(0, it.v)));
+/* Картинка предмета: сам снимок, кадр видео, первая страница документа или фото, которое поставили на карточку */
+function coverInto(box, it) { const id = it.k === 'photo' ? (it.a?.p || it.a?.id) : (it.ci || it.a?.p), src = it._src || (id && blob(id)); if (!src) return; const im = el('img'); im.alt = ''; im.draggable = false; im.decoding = 'async'; im.src = src; im.onerror = () => im.remove(); box.append(im); }
+/* Название карточки стоит посередине. Короткое крупно, длинное мельче, чтобы поместилось целиком и слова не рвались. Ширина слов меряется настоящим шрифтом */
+const ruler = el('canvas').getContext('2d'), wordWs = new Map();
+const wordW = t => { let v = wordWs.get(t); if (v === undefined) { if (wordWs.size > 4000) wordWs.clear(); ruler.font = '700 100px Geologica,system-ui,sans-serif'; wordWs.set(t, v = ruler.measureText(t).width / 100); } return v; };
+function nameSize(t, w, h) {
+  const l = t.trim().split(/\s+/).slice(0, 80).map(wordW), gap = wordW(' '), long = Math.max(...l); let f = Math.min(w, h * 1.3) * .145;
+  for (; f > 9; f *= .96) { const room = w * .84 / f; if (long > room) continue; let n = 1, x = 0; for (const q of l) { if (x && x + gap + q > room) { n++; x = q; } else x += (x ? gap : 0) + q; } if (n * f * 1.13 <= h * .84) break; } return f.toFixed(1) + 'px';
 }
 function paint(n, it) {
   const mine = T?.id === it.id && n.contains(T.x);  /* эту сейчас правят, содержимое не трогаем */
@@ -273,15 +259,11 @@ function paint(n, it) {
     n.className = `card memo${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}${mine ? ' busy' : ''}`; for (const [k, v] of [['--w', it.w + 'px'], ['--h', it.h + 'px'], ['--bg', PAL[it.c].bg], ['--on', PAL[it.c].on]]) n.style.setProperty(k, v); n.style.zIndex = it.z; n.setAttribute('aria-label', 'Заметка: ' + (it.nm || it.t.slice(0, 80)));
     if (!mine) { const x = el('div', it.t || it.r ? 'tx' : 'tx none'); x.append(...linesOf(it).map(mkBlock)); const bar = el('div', 'bar'); bar.append(el('b')); n.replaceChildren(el('h3', it.nm ? '' : 'no', it.nm || 'Без названия'), x, bar); } return;
   }
-  if (mine) return; const p = PAL[it.c], pic = it._src || it.ci || it.a?.p || it.k === 'photo', name = label(it), kd = kids.get(it.id), pv = [...(it.mv ? [] : it.pv), ...(kd?.pv || [])].slice(0, 9);
-  n.className = `card ${it.k}${it.v < 0 && !pic ? ' plain' : ''}${pic ? ' pic' : ''}${name ? '' : ' bare'}${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}`;
-  n.style.setProperty('--w', it.w + 'px'); n.style.setProperty('--h', it.h + 'px'); n.style.setProperty('--bg', p.bg); n.style.setProperty('--on', p.on); n.style.zIndex = it.z;
-  n.setAttribute('aria-label', name || (it.k === 'photo' ? 'Фото' : 'Карточка без названия'));
-  const cov = el('div', 'cover'); coverInto(cov, it); if (kindName(it.a)) cov.append(el('span', 'kind', kindName(it.a)));
-  const txt = el('div', kd?.n ? 'txt has' : 'txt'); txt.append(el('h3', name ? '' : 'no', name || 'Без названия'));
-  if (pv.length) { const ul = el('ul', 'pv'); for (const l of pv) ul.append(el('li', `${['li', 'todo', 'h', 'quote'].includes(l[0]) ? l[0] : 'p'}${l[2] ? ' d' : ''}`, String(l[1] ?? ''))); txt.append(ul); }
-  if (kd?.n) { const r = el('div', 'kids'); for (const c of kd.cs) { const i = el('i'); i.style.setProperty('--bg', PAL[c].bg); r.append(i); } if (kd.n > kd.cs.length) r.append(el('span', '', '+' + (kd.n - kd.cs.length))); txt.append(r); }
-  n.replaceChildren(cov, txt); if (it._up) n.append(el('div', 'wait', it._pc ? `Загружаю, ${it._pc}%` : 'Загружаю'));
+  if (mine) return; const p = PAL[it.c], flat = isCard(it), pic = !flat || it.ci, name = label(it), kd = kindName(it.a);
+  n.className = `card ${it.k}${flat ? ' solid' : ''}${flat && it.v < 0 ? ' plain' : ''}${pic ? ' pic' : ''}${name ? '' : ' bare'}${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}`;
+  n.style.setProperty('--w', it.w + 'px'); n.style.setProperty('--h', it.h + 'px'); n.style.setProperty('--bg', p.bg); n.style.setProperty('--on', p.on); n.style.setProperty('--fs', nameSize(name || 'Без названия', it.w, it.h)); n.style.zIndex = it.z;
+  n.setAttribute('aria-label', name || (it.k === 'photo' ? 'Фото' : 'Карточка без названия')); const txt = el('div', 'txt'); txt.append(el('h3', name ? '' : 'no', name || 'Без названия')); n.replaceChildren(txt);
+  if (pic) { const cov = el('div', 'cover'); coverInto(cov, it); n.prepend(cov); } if (kd) (flat ? n : n.firstChild).append(el('span', 'kind', kd)); if (it._up) n.append(el('div', 'wait', it._pc ? `Загружаю, ${it._pc}%` : 'Загружаю'));
 }
 function drawGroups() {
   const z = cam.z, seen = new Set();
@@ -486,7 +468,7 @@ function stretch(i, e, p, b) {
   const g = isGroup(i), txt = i.k === 'text', memo = i.k === 'memo', n = nodes.get(i.id);
   if (e === 'e' || e === 'w') { const w = e === 'e' ? p.x - b.x : b.x + b.w - p.x; i.w = g ? Math.max(60 / cam.z, w) : clamp(w / i.s, txt ? 40 : memo ? 110 : 150, txt || memo ? 4000 : 900); if (e === 'w') i.x = b.x + b.w - iw(i); }
   else { const h = e === 's' ? p.y - b.y : b.y + b.h - p.y; i.h = g ? Math.max(50 / cam.z, h) : clamp(h / i.s, memo ? 84 : 120, memo ? 1e5 : 1200); if (e === 'n') i.y = b.y + b.h - ih(i); }
-  if (n) { n.style.setProperty('--w', i.w + 'px'); n.style.setProperty('--h', i.h + 'px'); if (txt) { i.aw = 0; n.classList.add('fix'); i.h = n.offsetHeight; } if (memo) fitMemo(n, i); place(n, i); }
+  if (n) { n.style.setProperty('--w', i.w + 'px'); n.style.setProperty('--h', i.h + 'px'); if (txt) { i.aw = 0; n.classList.add('fix'); i.h = n.offsetHeight; } if (memo) fitMemo(n, i); if (isCard(i)) n.style.setProperty('--fs', nameSize(label(i) || 'Без названия', i.w, i.h)); place(n, i); }
 }
 function endSize(a) { act = null; const g = items.get([...a.from.keys()][0]); if (a.h.length === 1 && isGroup(g)) regroup(g, a.before); commit(a.before); }
 /* Рамку группы растянули или сжали: кто теперь внутри, тот и в группе */
@@ -514,7 +496,7 @@ const middle = it => ({ x: it.x + iw(it) / 2, y: it.y + ih(it) / 2 - (midY() - H
 const show = it => { const a = toScreen(it.x, it.y), b = toScreen(it.x + iw(it), it.y + ih(it)); if (a.x < 0 || a.y < (S ? headH + 8 : 60) || b.x > W || b.y > H - foot() + 8) flyTo(middle(it)); };
 /* Новая карточка: название пишется прямо на ней */
 function newCard(at) {
-  endText(); const s = newScale(), c = at || freeSpot(CW * s, CH * s), n = items.size, it = put({ k: 'note', x: c.x - CW * s / 2, y: c.y - CH * s / 2, w: CW, h: CH, s, c: HUES[n % HUES.length], v: (n * 3 + 1) % DRAW.length, mv: 1 });
+  endText(); const s = newScale(), c = at || freeSpot(CW * s, CH * s), it = put({ k: 'note', x: c.x - CW * s / 2, y: c.y - CH * s / 2, w: CW, h: CH, s, c: 'slate', v: -1, mv: 1 });
   commit(new Map([[it.id, null]])); hint(); show(it); editText(it.id);
 }
 /* Правка прямо на месте: надпись, заметка или название. T хранит, что сейчас правится, left где правка только что закончилась */
@@ -550,7 +532,7 @@ function editText(id, fresh, at, name) {
 }
 const blank = () => T.x.classList.toggle('blank', !T.x.textContent.replace(/[\n\u200b]/g, '') && (!T.txt || (B.children.length < 2 && (B.firstElementChild?.dataset.t || 'p') === 'p')));
 /* После каждой правки: размер, место на экране, сохранение */
-function onType() { const it = T && items.get(T.id); if (!it) return; blank(); if (words(it)) sizeText(it, T.n); keepText(); touch(); clearTimeout(T.t); T.t = setTimeout(saveText, 500); if (T.txt) { clearTimeout(T.ht); T.ht = setTimeout(remember, 300); } }
+function onType() { const it = T && items.get(T.id); if (!it) return; blank(); if (words(it)) sizeText(it, T.n); else T.n.style.setProperty('--fs', nameSize(T.x.textContent || 'Название', it.w, it.h)); keepText(); touch(); clearTimeout(T.t); T.t = setTimeout(saveText, 500); if (T.txt) { clearTimeout(T.ht); T.ht = setTimeout(remember, 300); } }
 /* Что набрано: t простой текст, r строки с оформлением, если оно есть */
 function typed() {
   if (!T.txt) return { t: T.x.textContent.replace(/[\s\u00a0]+/g, ' ').trim().slice(0, 300) };
@@ -611,19 +593,19 @@ async function duplicate() {
   for (const [a, b] of fresh) if (!items.get(a)?.mv) { const x = await sheetOf(a).catch(() => []); if (x.length) { bodies.set(b, clone(x)); write('bodies/' + b, { b: x, u: now() }); } }
 }
 
-/* ---------- Цвет и обложка ---------- */
+/* ---------- Цвет ---------- */
 let popFor = null;
 function openPop(btn, ids, gear) {
-  if (popFor === btn) { closePop(); return; } popFor = btn; const list = ids.map(i => items.get(i)).filter(Boolean), one = list[0], notes = list.filter(i => i.k === 'note' || (i.k === 'file' && !i.a?.p));
+  if (popFor === btn) { closePop(); return; } popFor = btn; const list = ids.map(i => items.get(i)).filter(Boolean), one = list[0], flat = list.filter(isCard);
   const apply = fn => { const before = keep(ids); for (const i of list) { fn(i); repaint(i.id); if (i.k === 'text') sizeText(i); } commit(before); fill(); };
   const fill = () => {
     pop.replaceChildren(); const a = el('div', 'sw'); if (!gear || one.k !== 'photo') pop.append(el('p', '', gear ? 'Цвет карточки' : 'Цвет'), a);
-    for (const c of HUES) { const b = el('button'); b.style.setProperty('--bg', PAL[c].bg); b.title = PAL[c].n; b.setAttribute('aria-label', PAL[c].n); b.setAttribute('aria-pressed', list.every(i => i.c === c)); b.onclick = () => apply(i => { i.c = c; }); a.append(b); }
+    const pick = (bg, name, on, fn) => { const b = el('button', bg ? '' : 'none'); if (bg) b.style.setProperty('--bg', bg); b.title = name; b.setAttribute('aria-label', name); b.setAttribute('aria-pressed', on); b.onclick = () => apply(fn); a.append(b); };
+    for (const c of HUES) pick(PAL[c].bg, PAL[c].n, list.every(i => i.c === c && !(isCard(i) && i.v < 0)), i => { i.c = c; if (isCard(i)) i.v = 0; }); if (flat.length === list.length) pick('', 'Без цвета', flat.every(i => i.v < 0), i => { i.v = -1; });
     if (list.every(i => i.k === 'text')) { const w = el('div', 'row'); for (const [t, v] of [['Обычный', 0], ['Жирный', 1]]) { const b = el('button', '', t); b.setAttribute('aria-pressed', list.every(i => i.b === v)); b.onclick = () => apply(i => { i.b = v; }); w.append(b); } pop.append(w); }
-    if (notes.length) {
-      pop.append(el('p', '', 'Обложка')); const s = el('div', 'sw'); DRAW.forEach((_, v) => { const b = el('button'); b.innerHTML = drawing(one.c, v); b.setAttribute('aria-label', 'Рисунок ' + (v + 1)); b.setAttribute('aria-pressed', notes.every(i => i.v === v && !i.ci)); b.onclick = () => apply(i => { if (notes.includes(i)) { i.v = v; i.ci = null; } }); s.append(b); }); pop.append(s);
-      const r = el('div', 'row'), n = el('button', '', 'Без обложки'), f = el('button', '', 'Своё фото'); n.onclick = () => apply(i => { if (notes.includes(i)) { i.v = -1; i.ci = null; } });
-      f.onclick = () => pickImage(async file => { toast('Загружаю фото'); const u = await uploadImage(file); if (u) { apply(i => { if (notes.includes(i)) i.ci = u.p || u.id; }); toast('Обложка готова'); } }); r.append(n, f); pop.append(r);
+    if (flat.length) {
+      const r = el('div', 'row'), f = el('button', '', 'Своё фото'); r.append(f); f.onclick = () => pickImage(async file => { toast('Загружаю фото'); const u = await uploadImage(file); if (u) { apply(i => { if (isCard(i)) i.ci = u.p || u.id; }); toast('Фото на карточке'); } });
+      if (flat.some(i => i.ci)) { const n = el('button', '', 'Убрать фото'); n.onclick = () => apply(i => { if (isCard(i)) i.ci = null; }); r.append(n); } pop.append(r);
     }
     if (gear) { const g = el('div', 'gear'), add = (ic, t, fn) => { const b = el('button'); b.innerHTML = icon(ic); b.append(t); b.onclick = fn; g.append(b); }; if (saver) add('save', 'Скачать', () => { closePop(); saveAs(); }); add('bin', 'Удалить карточку', () => { const id = S; leave(); remove([id]); }); pop.append(g); }
   };
@@ -786,7 +768,7 @@ async function addFiles(files, at) {
     if (type === 'text/plain' && f.size < 1e6) { const b = parseText(await f.text()), t = isHead(b[0]) ? plain(b.shift()) : name, l = memoWith(b, { p: me, x: 0, y: 0, s, nm: t }), q = step(420, l.reduce((h, i) => h + i.h + 24, -24)); for (const i of l) { i.x += q.x; i.y += q.y; i.g = homeGroup(i); } commit(new Map(l.map(i => [i.id, null]))); made.push(...l); continue; }
     const img = /^image\/(png|jpeg|webp|gif|svg\+xml)$/.test(type), vid = /^video\/(mp4|webm)$/.test(type); const doc1 = type === 'application/pdf'; if (!img && !vid && !doc1 && !site) { bad.push(f.name); continue; } if (f.size > LIMIT) { toast(whyNot.too_large); continue; }
     const l = img ? await lookImage(f) : vid ? await lookVideo(f) : doc1 && f.size < 2e8 ? await lookPdf(f) : { prev: null }; if (!l) { bad.push(f.name); continue; }
-    const r = img ? clamp(l.h / l.w, .3, 2.6) : 0, w = img ? (r > 1 ? 250 : 320) : CW, h = img ? Math.round(w * r) : CH, it = put({ k: img ? 'photo' : 'file', ...step(w, h), w, h, s, c: vid ? 'plum' : 'slate', v: vid ? 1 : 4, mv: 1, _up: true, _src: img || l.prev ? URL.createObjectURL(l.prev || f) : '' }); if (!img) it.t = name; made.push(it); hint(); touch(); jobs.push([it, f, l]);
+    const r = img ? clamp(l.h / l.w, .3, 2.6) : 0, w = img ? (r > 1 ? 250 : 320) : CW, h = img ? Math.round(w * r) : CH, it = put({ k: img ? 'photo' : 'file', ...step(w, h), w, h, s, c: vid ? 'plum' : 'slate', v: 0, mv: 1, _up: true, _src: img || l.prev ? URL.createObjectURL(l.prev || f) : '' }); if (!img) it.t = name; made.push(it); hint(); touch(); jobs.push([it, f, l]);
   }
   if (made.length && S === me) { const b = bounds(made), a = toScreen(b.x, b.y), z = toScreen(b.x + b.w, b.y + b.h); if (a.x < 0 || a.y < topIn() + 60 || z.x > W || z.y > H - foot() + 8) flyTo(made.length === 1 ? viewOf(made[0]) : camFor(b, cam.z)); }
   if (bad.length) toast(`${bad.length === 1 ? '«' + bad[0] + '»: такой файл' : 'Часть файлов'} пробная доска не принимает. Подойдут фото, видео MP4 и WebM, PDF и текст`);
@@ -886,7 +868,7 @@ function memoWith(l, d) {
   const c = HUES[items.size % HUES.length]; let y = d.y; l = trim(l); return (l.length ? parts(l, 150000) : [[]]).map((q, n) => { const it = put({ k: 'memo', w: 420, h: 60, c, ...d, y, ...(n && { nm: (d.nm || 'Без названия') + ', продолжение' }) }); setLines(it, q); it.h = clamp(gauge(it) + 6, 140, 560); y += ih(it) + 24 * it.s; return it; });
 }
 /* Карточка сразу с текстом внутри */
-function noteWith(l, d) { const n = items.size, it = put({ k: 'note', w: CW, h: CH, c: HUES[n % HUES.length], v: n % DRAW.length, mv: 1, ...d }), all = [it, ...sheets(l, it.id)]; commit(new Map(all.map(i => [i.id, null]))); return it; }
+function noteWith(l, d) { const it = put({ k: 'note', w: CW, h: CH, c: 'slate', v: -1, mv: 1, ...d }), all = [it, ...sheets(l, it.id)]; commit(new Map(all.map(i => [i.id, null]))); return it; }
 async function sheetOf(id) { if (bodies.has(id) || !db) return bodies.get(id) || []; const s = await db.doc('bodies/' + id).get(), l = s.exists ? clone(s.data().b || []) : []; if (!busy('bodies/' + id)) bodies.set(id, l); return bodies.get(id) || l; }
 /* Раньше карточка открывалась листом: текст сверху вниз, а между строками поля с вложенными карточками. При первом входе всё это
    раскладывается на её доску в том же порядке. Старый лист в bodies остаётся нетронутым. Номера предметов одинаковы на любом устройстве, поэтому дважды не разложится */
@@ -1079,7 +1061,7 @@ function openMain() {
 }
 $('#top').onclick = () => { if (lost.size || site?.knock) again(); else if (!locked && ready) openMain(); };
 /* ---------- Поиск и корзина ---------- */
-const dot = it => { const d = el('div', 'dot'); d.style.setProperty('--bg', PAL[it.c].bg); if (it.k === 'text') { d.textContent = 'Т'; d.classList.add('t'); d.style.color = `light-dark(${INKS[it.c]})`; } else if (it.k === 'ink') { d.classList.add('t'); d.innerHTML = icon('pen'); d.style.color = dye(it.c); } else if (it.k === 'memo') d.classList.add('m'); else if (it.k !== 'group') coverInto(d, it); return d; };
+const dot = it => { const d = el('div', 'dot'); d.style.setProperty('--bg', PAL[it.c].bg); if (it.k === 'text') { d.textContent = 'Т'; d.classList.add('t'); d.style.color = `light-dark(${INKS[it.c]})`; } else if (it.k === 'ink') { d.classList.add('t'); d.innerHTML = icon('pen'); d.style.color = dye(it.c); } else if (it.k === 'memo') d.classList.add('m'); else if (it.k !== 'group') { d.classList.toggle('n', isCard(it) && it.v < 0); coverInto(d, it); } return d; };
 const nameOf = it => it.k === 'ink' ? 'Рисунок' : it.k === 'memo' ? (it.nm || it.t.split('\n').find(l => l.trim()) || 'Заметка').replace(/\s+/g, ' ').trim() : (it.k === 'text' ? it.t.split('\n').find(l => l.trim()) || 'Текст' : label(it)).replace(/\s+/g, ' ').trim() || (it.k === 'photo' ? it.a?.name || 'Фото' : it.k === 'group' ? 'Группа' : 'Без названия');
 const whereIs = it => it.p && items.get(it.p) ? `Внутри карточки «${nameOf(items.get(it.p))}»` : (it.g && items.get(it.g)?.t) || '';
 function openPanel(p) { endText(); select([]); p.hidden = false; }
@@ -1094,7 +1076,7 @@ function goTo(i) {
 }
 function search() {
   const q = $('#q').value.trim().toLowerCase(), box = $('#found'), rows = i => [nameOf(i), ...(words(i) ? linesOf(i).map(plain) : i.mv ? [] : i.pv.map(l => String(l[1])))], all = [...items.values()].filter(i => i.k !== 'ink' && reach(i) && !i._up), hit = (q ? all.filter(i => rows(i).join(' ').toLowerCase().includes(q)) : all).sort((a, b) => b.u - a.u).slice(0, 40);
-  box.replaceChildren(...(hit.length ? hit.map(i => { const b = el('button', 'r'), d = el('div'), l = q && rows(i).slice(1).find(s => s.toLowerCase().includes(q)); d.append(el('b', '', nameOf(i)), el('small', '', isGroup(i) ? `Группа, ${counts.get(i.id) || 0} внутри` : (l && l.trim() !== nameOf(i) ? l : '') || whereIs(i) || kids.get(i.id)?.pv[0]?.[1] || (i.mv ? '' : i.pv[0]?.[1]) || '')); b.append(dot(i), d); b.onclick = () => { closePanel($('#find')); goTo(i); if (l) leafToWord(i.id, q); }; return b; }) : [el('p', '', q ? 'Ничего не нашлось. Поиск смотрит названия и тексты.' : 'На доске пока ничего нет.')]));
+  box.replaceChildren(...(hit.length ? hit.map(i => { const b = el('button', 'r'), d = el('div'), l = q && rows(i).slice(1).find(s => s.toLowerCase().includes(q)); d.append(el('b', '', nameOf(i)), el('small', '', isGroup(i) ? `Группа, ${counts.get(i.id) || 0} внутри` : (l && l.trim() !== nameOf(i) ? l : '') || whereIs(i) || (i.mv ? '' : i.pv[0]?.[1]) || '')); b.append(dot(i), d); b.onclick = () => { closePanel($('#find')); goTo(i); if (l) leafToWord(i.id, q); }; return b; }) : [el('p', '', q ? 'Ничего не нашлось. Поиск смотрит названия и тексты.' : 'На доске пока ничего нет.')]));
 }
 $('#q').oninput = search; $('#q').onkeydown = e => { if (e.key === 'Enter') $('#found button')?.click(); }; $('#b-find').onclick = () => { openPanel($('#find')); $('#q').value = ''; search(); $('#q').focus(); };
 function fillBin() {
@@ -1173,7 +1155,7 @@ async function boot(d) {
     recount(); if (S && !reach(items.get(S))) { go(null); toast('Эту карточку удалили на другом устройстве'); } for (const id of [...sel]) if (!alive(id)) { select([...sel].filter(alive)); break; } if (ready) hint(); touch();
   }, () => { clearTimeout(slow); if (first) { $('#hint-load').textContent = 'Доска не загрузилась. Обновите страницу.'; } else { offline = true; showState(); } });
 }
-doc.fonts?.ready?.then(() => { if (S) fitTitle(); for (const [id, n] of nodes) if (items.get(id)?.k === 'memo') fitMemo(n); touch(); });
+doc.fonts?.ready?.then(() => { if (S) fitTitle(); wordWs.clear(); for (const [id, n] of nodes) { const it = items.get(id); if (it?.k === 'memo') fitMemo(n); else if (isCard(it)) repaint(id); } touch(); });
 const start = d => boot(d).catch(() => { $('#hint-load').textContent = 'Доска не загрузилась. Обновите страницу.'; });
 /* Сайт раз в час обновляет себя сам, чтобы взять новый ключ к Диску. «Отменить» после этого должно работать как раньше */
 const stepsOut = () => [hist, future].map(l => l.slice(-60).map(c => [c.sp, JSON.parse(JSON.stringify(c, (k, v) => k[0] === '_' ? undefined : v))]));
