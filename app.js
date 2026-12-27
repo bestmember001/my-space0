@@ -1057,7 +1057,7 @@ async function copyAll() {
   for (const i of items.values()) if (roomy(i) && !i._up) { try { const s = await db.doc('bodies/' + i.id).get(); if (s.exists) out.bodies[i.id] = clone(s.data()); } catch { if (!i.mv) miss++; } }
   let n = 0; for (const [id, f] of need) { n++; if (need.size > 3) toast(`Собираю копию доски, файл ${n} из ${need.size}`); try { const r = await fetch(blob(id)); if (!r.ok) throw 0; const b = await r.blob(); out.files[id] = { name: f.name, type: f.type || b.type, size: b.size, data: await to64(b) }; } catch { miss++; } }
   if (miss) { toast(`Не получилось прочитать: ${miss} ${plural(miss, 'файл', 'файла', 'файлов')}. Проверьте связь и попробуйте ещё раз`); return; }
-  try { await saver.save({ filename: `My space, копия ${out.made.slice(0, 10)}.json`, data: JSON.stringify(out) }); toast('Копия скачана'); } catch (e) { if (e?.code !== 'declined') toast('Скачать копию не получилось. Попробуйте на компьютере'); else $('#toast').hidden = true; }
+  try { await saver.save({ filename: `My space копия ${out.made.slice(0, 10)}.json`, data: JSON.stringify(out) }); toast('Копия скачана'); } catch (e) { if (e?.code !== 'declined') toast('Скачать копию не получилось. Попробуйте на компьютере'); else $('#toast').hidden = true; }
 }
 /* Загрузка копии: файлы ложатся в хранилище заново, предметы получают новые номера файлов. То, что здесь уже новее, не трогаем */
 async function bringCopy(file) {
