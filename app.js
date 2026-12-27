@@ -156,7 +156,13 @@ const touch = () => { if (!raf) raf = requestAnimationFrame(tick); };
 /* Внутри карточки верх экрана занят её названием: topIn его высота, midY середина свободного места */
 const topIn = () => S ? headH : 0, foot = () => W < 560 ? 126 : 88, midY = () => S ? (headH + H - foot() - 12) / 2 : (H - foot() + 48) / 2;  /* foot: место, которое внизу занимает панель с кнопками */
 /* Пока доска едет, готовую картинку карточек держит видеокарта. На компьютере только при сдвиге: при отдалении она хранила бы карточки в прежнем крупном размере, а их на экране всё больше, и движение вязнет */
-function moving(zoom) { world.classList.toggle('go', !zoom || finger.matches); clearTimeout(goT); goT = setTimeout(() => { world.classList.remove('go'); saveCam(); }, 200); }
+function moving(zoom) { if (!webkit) world.classList.toggle('go', !zoom || finger.matches); clearTimeout(goT); goT = setTimeout(() => { if (!webkit) world.classList.remove('go'); saveCam(); }, 200); }
+/* Safari держит все карточки одной готовой картинкой в масштабе R, а при увеличении и отдалении только растягивает её: буквы мыльные и такими остаются.
+   Поэтому там картинка переснимается под новый масштаб: по пути, когда он ушёл далеко, и сразу, как только движение замерло. Метка go стоит всегда, иначе после сдвига каждая карточка стала бы отдельной растянутой картинкой */
+const webkit = /AppleWebKit\//.test(navigator.userAgent) && !/Chrom(e|ium)\//.test(navigator.userAgent); let seenZ = 1, crispT = 0; if (webkit) world.classList.add('go');
+/* Ровно по точкам экрана: между ними Safari размывает и буквы, и рамки */
+const whole = v => Math.round(v * dpr) / dpr;
+function crisp() { if (cam.z !== R) { rebase(); touch(); } }
 function stopMotion() { fly = glide = zoomer = roll = null; }
 function tick(t) {
   raf = 0; const dt = Math.min(50, t - last || 16); last = t; let more = false;
@@ -164,7 +170,7 @@ function tick(t) {
     const k = clamp((t - fly.t0) / fly.ms, 0, 1), e = k < .5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2, a = fly.a, b = fly.b;
     cam.z = a.z * (b.z / a.z) ** e; const u = Math.abs(b.z / a.z - 1) < .01 ? e : (1 - a.z / cam.z) / (1 - a.z / b.z);
     cam.x = a.x + (b.x - a.x) * u; cam.y = a.y + (b.y - a.y) * u; moving(Math.abs(b.z / a.z - 1) > .01);
-    if (k < 1) more = true; else { Object.assign(cam, b); fly = null; if (T) keepText(); }
+    if (k < 1) more = true; else { Object.assign(cam, b); fly = null; if (webkit) rebase(); if (T) keepText(); }
   }
   if (glide) { cam.x -= glide.x * dt / cam.z; cam.y -= glide.y * dt / cam.z; const d = Math.exp(-dt / 300); glide.x *= d; glide.y *= d; moving(); if (Math.hypot(glide.x, glide.y) < .02) glide = null; else more = true; }
   if (zoomer) { const r = zoomer.z / cam.z; if (Math.abs(r - 1) < .004) { zoomAt(zoomer.x, zoomer.y, zoomer.z); zoomer = null; } else { zoomAt(zoomer.x, zoomer.y, cam.z * r ** Math.min(1, dt / (zoomer.ms || 55))); more = true; } }
@@ -175,8 +181,10 @@ function tick(t) {
   if (act && ['drag', 'size', 'lasso'].includes(act.kind)) { if (edgePan(dt)) more = true; ({ drag, size, lasso: lassoMove })[act.kind](); }
   /* Точка отсчёта O и единица масштаба R переезжают вслед за камерой: рисунок ровный на любом удалении и увеличении */
   const off = Math.abs(cam.x - O.x) + Math.abs(cam.y - O.y), k = cam.z / R;
-  if (k > 32 || k < 1 / 32 || off * cam.z > 6e4 || off * R > 1e6) rebase();
-  world.style.transform = `translate(${W / 2 - (cam.x - O.x) * cam.z}px,${H / 2 - (cam.y - O.y) * cam.z}px) scale(${cam.z / R})`;
+  if (k > (webkit ? 2.2 : 32) || k < (webkit ? .6 : 1 / 32) || off * cam.z > 6e4 || off * R > 1e6) rebase();
+  const at = webkit && R === cam.z ? whole : v => v;
+  world.style.transform = `translate(${at(W / 2 - (cam.x - O.x) * cam.z)}px,${at(H / 2 - (cam.y - O.y) * cam.z)}px) scale(${cam.z / R})`;
+  if (webkit && cam.z !== seenZ) { seenZ = cam.z; clearTimeout(crispT); if (R !== cam.z) crispT = setTimeout(crisp, 140); }
   drawGrid(); cull(); drawGroups(); drawInks(); drawSel(); drawBack(); drawBar();
   const q = n => n < 1e4 ? Math.round(n) : n < 1e6 ? Math.round(n / 1e3) + ' тыс' : n < 1e9 ? Math.round(n / 1e6) + ' млн' : n < 1e12 ? Math.round(n / 1e9) + ' млрд' : Math.round(n / 1e12) + ' трлн', pc = cam.z * 100;
   $('#z-val').textContent = pc < .1 ? '1:' + q(1 / cam.z) : pc >= 9999 ? '×' + q(cam.z) : (pc < 10 ? String(+pc.toPrecision(2)).replace('.', ',') : Math.round(pc)) + '%';
@@ -277,12 +285,12 @@ function drawGroups() {
     if (!n) { n = { f: el('div', 'frame'), t: el('div', 'tab') }; n.f.dataset.id = n.t.dataset.id = g.id; n.b = el('b'); n.c = el('span'); n.t.append(n.b, n.c); frames.append(n.f); tabs.append(n.t); gnodes.set(g.id, n); }
     const sig = g.t + '|' + g.c + '|' + (counts.get(g.id) || 0) + '|' + g.z;
     if (n.sig !== sig) { n.sig = sig; const p = PAL[g.c]; for (const q of [n.f, n.t]) { q.style.setProperty('--bg', p.bg); q.style.setProperty('--on', p.on); q.style.zIndex = g.z; } n.b.textContent = g.t || 'Группа'; n.c.textContent = counts.get(g.id) || ''; }
-    const x1 = Math.max(s.x, -80), y1 = Math.max(s.y, -80), x2 = Math.min(s.x + w, W + 80), y2 = Math.min(s.y + h, H + 80), r = clamp(Math.min(w, h) * .06, 3, 18);
+    const x1 = whole(Math.max(s.x, -80)), y1 = whole(Math.max(s.y, -80)), x2 = whole(Math.min(s.x + w, W + 80)), y2 = whole(Math.min(s.y + h, H + 80)), r = clamp(Math.min(w, h) * .06, 3, 18);
     n.f.style.cssText += `;transform:translate(${x1}px,${y1}px);width:${x2 - x1}px;height:${y2 - y1}px;border-radius:0 ${r}px ${r}px ${r}px`; n.f.classList.toggle('hot', act?.hot === g.id);
-    const show = w > 34 && s.y > -40 && s.y < H + 74 && s.x < W + 40 && s.x > -4e3; n.t.style.display = show ? '' : 'none'; if (show) { const sm = w < 300; n.t.classList.toggle('sm', sm); n.t.style.transform = `translate(${s.x}px,${s.y - (sm ? 26 : 34)}px)`; n.t.style.maxWidth = Math.max(w, 86) + 'px'; }
+    const show = w > 34 && s.y > -40 && s.y < H + 74 && s.x < W + 40 && s.x > -4e3; n.t.style.display = show ? '' : 'none'; if (show) { const sm = w < 300; n.t.classList.toggle('sm', sm); n.t.style.transform = `translate(${whole(s.x)}px,${whole(s.y) - (sm ? 26 : 34)}px)`; n.t.style.maxWidth = Math.max(w, 86) + 'px'; }
   }
   for (const [id, n] of gnodes) if (!seen.has(id)) { n.f.remove(); n.t.remove(); gnodes.delete(id); }
-  if (!renameIn.hidden) { const g = items.get(renameIn.dataset.id), s = g && toScreen(g.x, g.y); if (s) renameIn.style.transform = `translate(${clamp(s.x, 8, Math.max(8, W - 250))}px,${clamp(s.y - 38, topIn() + 8, H - 60)}px)`; }
+  if (!renameIn.hidden) { const g = items.get(renameIn.dataset.id), s = g && toScreen(g.x, g.y); if (s) renameIn.style.transform = `translate(${whole(clamp(s.x, 8, Math.max(8, W - 250)))}px,${whole(clamp(s.y - 38, topIn() + 8, H - 60))}px)`; }
 }
 /* Рамка выбранного. Углы меняют размер целиком, стороны растягивают: у карточек и групп все четыре, у текста левая и правая */
 function drawSel() {
@@ -294,7 +302,7 @@ function drawSel() {
   for (const x of selBox.children) { const d = x.dataset.h, on = d.length === 2 ? (txt || line ? d === 'se' || (h >= 96 && w > 60) : w > 40 && h > 40) : !one || one.k === 'photo' || line ? false : txt ? d === 'w' || d === 'e' : d === 'w' || d === 'e' ? h > 96 : w > 96; x.style.display = on ? '' : 'none'; }
   if (W >= 760) {
     const cw = ctx._w || 300, up = s.y - (isGroup(one) ? 34 : 0) - 82; let y = up > top + (S ? 8 : 66) ? up : s.y + h + 18; if (y > H - 80) y = clamp(s.y + 14, top + 70, H - 150);
-    ctx.classList.add('near'); ctx.style.transform = `translate(${clamp(s.x + w / 2 - cw / 2, 10, Math.max(10, W - cw - 78))}px,${y}px)`;
+    ctx.classList.add('near'); ctx.style.transform = `translate(${whole(clamp(s.x + w / 2 - cw / 2, 10, Math.max(10, W - cw - 78)))}px,${whole(y)}px)`;
   } else { ctx.classList.remove('near'); ctx.style.transform = ''; }
   ctx.style.visibility = (act && ['drag', 'size', 'lasso'].includes(act.kind)) || (W >= 760 && (s.x > W || s.y > H || s.x + w < 0 || s.y + h < top)) ? 'hidden' : '';
 }
@@ -310,13 +318,13 @@ function drawBack() {
   const bw = b.offsetWidth / 2, L = bw + 14, Rt = W - bw - 76, U = top + (S ? 40 : 92), D = H - foot() - 38, near = best.x > 0 && best.y > top && best.x < W && best.y < H; let x, y, a;
   if (near) { x = clamp(best.x, L, Rt); y = best.y + 50 < D ? best.y + 50 : best.y - 50; a = Math.atan2(best.y - y, best.x - x); }
   else { const u = (best.x - W / 2) / bd, v = (best.y - H / 2) / bd, k = Math.min(u > 0 ? (Rt - W / 2) / u : u < 0 ? (L - W / 2) / u : Infinity, v > 0 ? (D - H / 2) / v : v < 0 ? (U - H / 2) / v : Infinity); x = W / 2 + u * k; y = H / 2 + v * k; a = Math.atan2(v, u); }
-  b.style.transform = `translate(${x - bw}px,${y - 22}px)`; b.firstElementChild.style.transform = `rotate(${a + Math.PI / 2}rad)`;
+  b.style.transform = `translate(${whole(x - bw)}px,${whole(y - 22)}px)`; b.firstElementChild.style.transform = `rotate(${a + Math.PI / 2}rad)`;
 }
 $('#back').onclick = () => { const i = backTo, all = allCam(); if (!i || !all) return; const g = items.get(i.g) || i; flyTo(all.z * (isGroup(i) ? 1 : i.s) > .3 ? all : camFor(bounds([g]), isGroup(g) ? ZMAX : 1 / g.s), 700); };
 /* Кнопка вида текста рядом с надписью, которую правят. Видна там, где нет мыши: на телефоне «/» спрятана в клавиатуре */
 function drawBar() {
   const it = T?.txt && items.get(T.id), b = $('#tbar'); b.hidden = !it; if (!it) return; const s = toScreen(it.x, it.y), h = ih(it) * cam.z, up = s.y - 66, lo = topIn() + 8;
-  b.style.transform = `translate(${clamp(s.x - 6, 8, Math.max(8, W - b.offsetWidth - 8))}px,${up > lo ? up : h < H * .4 ? s.y + h + 14 : lo}px)`;
+  b.style.transform = `translate(${whole(clamp(s.x - 6, 8, Math.max(8, W - b.offsetWidth - 8)))}px,${whole(up > lo ? up : h < H * .4 ? s.y + h + 14 : lo)}px)`;
 }
 function readInk() { const s = getComputedStyle(grid); ink = { grid: s.color, card: s.caretColor, dark: !/255, 255, 255/.test(s.caretColor) }; touch(); }
 function measure() { const was = H; W = board.clientWidth; H = board.clientHeight; dpr = Math.min(3, devicePixelRatio || 1); for (const c of [grid, inkC]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); } if (S) fitTitle(); if (T && was !== H) keepText(); touch(); }
@@ -1204,7 +1212,7 @@ async function replay(k, v) { const mine = k.startsWith('items/'), id = k.slice(
 async function boot(d) {
   readInk(); measure(); hint(); showState(); const use = n => window.claude?.use ? window.claude.use(n).catch(() => null) : null; let shown = false;
   const open = () => {
-    if (shown) return; shown = true; ready = true; recount(); const c = d?.cam || store.get('cam'); if (okCam(c) && items.size) Object.assign(cam, c, { z: clamp(c.z, ZMIN, ZMAX) }); else first0(); hint(); showState(); touch();
+    if (shown) return; shown = true; ready = true; recount(); const c = d?.cam || store.get('cam'); if (okCam(c) && items.size) Object.assign(cam, c, { z: clamp(c.z, ZMIN, ZMAX) }); else first0(); rebase(); hint(); showState(); touch();
     /* страница обновилась сама: возвращаемся туда же, где были. draft остался от прошлой версии, где в карточке был один лист текста */
     if (d?.draft?.id && alive(d.draft.id)) { const it = items.get(d.draft.id); if (Array.isArray(d.draft.b)) bodies.set(it.id, d.draft.b); if (typeof d.draft.t === 'string' && d.draft.t !== it.t) { it.t = d.draft.t; queueItem(it.id); } }
     if (site && Array.isArray(d?.steps)) { d.steps.forEach((l, i) => (i ? future : hist).push(...l.map(([sp, c]) => Object.assign(c, { sp })))); syncDock(); }
