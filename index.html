@@ -35,6 +35,9 @@ button,input,textarea{font:inherit;color:inherit}button{border:0;background:none
 
 <svg hidden>
 <symbol id="i-card" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M12 9v6M9 12h6"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8.200 10.500V7.600a3.800 3.800 0 0 1 7.600 0v2.900M12 14.300v2"/></symbol>
+<symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8.200 10.500V7.600a3.800 3.800 0 0 1 7.400-1.200M12 14.300v2"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.500" r="4"/><path d="M11 12.500l8-8M16 7.500l2.700 2.700M13.500 10l2 2"/></symbol>
 <symbol id="i-memo" viewBox="0 0 24 24"><rect x="4.500" y="3.500" width="15" height="17" rx="2.500"/><path d="M4.500 8.200h15M8 12.200h8M8 16h5"/></symbol>
 <symbol id="i-pen" viewBox="0 0 24 24"><path d="M3.500 17.500C5.200 11.500 8 6.500 10 6.500c2.400 0-.8 6.300-.8 8.700 0 2.600 2.300 2 3.800-.2s2.700-2.800 3.500-1.500c.9 1.500 1.600 2.300 4 1.500"/></symbol>
 <symbol id="i-nib" viewBox="0 0 24 24"><path d="M8.500 21V10.500L12 3l3.500 7.500V21M8.500 16h7"/><path d="M10.700 7.200L12 4.400l1.300 2.800z" style="fill:var(--tip);stroke:var(--tip);stroke-width:2.600"/></symbol>
@@ -94,6 +97,7 @@ button,input,textarea{font:inherit;color:inherit}button{border:0;background:none
 .card.solid .txt{display:grid;place-items:center;align-content:center;padding:0 8%;text-align:center}.card.solid h3{font-size:var(--fs);line-height:1.13;max-width:100%;-webkit-line-clamp:24;padding-bottom:.08em}.card.solid h3.no{color:color-mix(in srgb,currentColor 58%,transparent)}
 .card.solid.pic .cover{position:absolute;inset:0}.card.solid.pic .cover::after{content:"";position:absolute;inset:0;background:rgba(18,22,52,.44)}
 .card .kind{position:absolute;left:12px;bottom:12px;background:#1a1e3a;color:#fff;border-radius:7px;padding:2px 9px;font-size:14px;font-weight:600;line-height:1.5}.card.solid .kind{left:50%;bottom:16px;transform:translateX(-50%)}
+.card .lock{position:absolute;left:50%;bottom:15px;transform:translateX(-50%);opacity:.72;pointer-events:none}.card .lock .i{width:27px;height:27px;display:block}.card.far .lock .i{width:40px;height:40px}
 .card.photo .cover{flex:1}.card.photo .txt{flex:none;padding:9px 14px 11px}.card.photo h3.no{display:none}.card.photo h3{font-size:17px;-webkit-line-clamp:1}.card.photo.bare .txt{display:none}
 .card.far .kind,.card.far.photo .txt,.card.far h3.no{display:none}.card.file.far:not(.solid) h3{font-size:calc(var(--w)*.11);line-height:1.04}
 .card.text{width:max-content;max-width:none;height:auto;background:none;box-shadow:none!important;border-radius:4px;overflow:visible;display:block;color:var(--tx)}.card.text.fix{width:var(--w)}.card.text::before{content:"";position:absolute;inset:-7px}
@@ -185,13 +189,23 @@ button,input,textarea{font:inherit;color:inherit}button{border:0;background:none
 #back{position:fixed;left:0;top:0;z-index:5;height:44px;padding:0 16px 0 11px;border-radius:14px;background:var(--pen);color:var(--paper);font-weight:600;font-size:15px;display:flex;align-items:center;gap:7px;white-space:nowrap;user-select:none;-webkit-user-select:none;box-shadow:0 10px 24px -12px var(--shade)}
 @media (max-width:759px){#head{grid-template:"back state" auto "name gear" auto/1fr auto;gap:6px 12px;padding:8px 14px 12px 20px;padding-top:max(8px,env(safe-area-inset-top,0px))}#h-back{margin-left:-8px}#h-title{padding-top:5px}
 #tools{flex-direction:column;top:calc(64px + env(safe-area-inset-top,0px))}#top{max-width:calc(100vw - 100px)}body.typing :is(#dock,#zoom,#tools){display:none}body.typing #top:not(:has(.bad)){display:none}
-#zoom button{width:48px}#dock,#ctx{left:8px;right:8px;transform:none;max-width:none;gap:0}#dock button{min-width:0;flex:1 0 auto;padding:0 4px;letter-spacing:-.025em}#dock #undo{font-size:0;gap:0;flex:0 0 42px}#ctx button{min-width:0;flex:1 0 auto;padding:0 4px;letter-spacing:-.02em}#redo{display:none!important}body.has-sel #dock{display:none}#zoom #z-val{display:none}
+#zoom button{width:48px}#dock,#ctx{left:8px;right:8px;transform:none;max-width:none;gap:0}#dock button{min-width:0;flex:1 0 auto;padding:0 4px;letter-spacing:-.025em}#dock #undo{font-size:0;gap:0;flex:0 0 42px}#ctx button{min-width:0;flex:1 0 auto;padding:0 4px;letter-spacing:-.02em}#ctx:has(button:nth-child(7)){padding:6px 4px}#ctx:has(button:nth-child(7)) button{padding:0 1px;font-size:12px}#redo{display:none!important}body.has-sel #dock{display:none}#zoom #z-val{display:none}
 #pens{left:8px;right:8px;width:auto;transform:none;grid-template:"pots pots" "kit end"/1fr auto;padding:4px 8px 6px}#pens .pots{justify-content:space-between}#pens .pots span{margin:0 2px}#pens .kit button{min-width:60px;height:54px;padding:0 4px}body.drawing #zoom{display:none}}
 /* На телефоне кнопки стоят в два ряда, чтобы все были видны и подписаны */
 @media (max-width:559px){#dock{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;padding:5px}#dock button{height:50px;padding:0 2px;gap:2px;border-radius:14px}#dock #undo{font-size:13px;gap:2px}#zoom{bottom:calc(140px + env(safe-area-inset-bottom,0px))}body #toast{bottom:calc(138px + env(safe-area-inset-bottom,0px))}}
 #hint{position:fixed;z-index:4;left:50%;top:46%;transform:translate(-50%,-50%);width:min(360px,calc(100vw - 40px));text-align:center;display:grid;gap:18px;justify-items:center;pointer-events:none}
 #hint h1{margin:0;font-size:32px;line-height:1.08;font-weight:700;letter-spacing:-.02em;text-wrap:balance}#hint p{margin:-8px 0 0;color:var(--soft)}#hint div{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;pointer-events:auto}
 .btn{height:48px;padding:0 20px;border-radius:14px;background:var(--bar);color:var(--bar-ink);font-weight:600}.btn.two{background:var(--well);color:var(--ink)}
+/* Окошко замка */
+#lockbox{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:20px;background:rgba(9,14,44,.62);overflow:auto}#lockbox[hidden]{display:none}
+#lockbox :is(form,.form){width:min(420px,100%);background:var(--paper);color:var(--ink);border-radius:22px;box-shadow:0 0 0 1px var(--edge),0 30px 60px -26px #000;padding:26px 26px 24px;display:grid;gap:14px;box-sizing:border-box}
+#lockbox h2{margin:0;font-size:23px;line-height:1.2;font-weight:700;letter-spacing:-.015em;display:flex;align-items:flex-start;gap:10px;overflow-wrap:anywhere}#lockbox h2 .i{width:27px;height:27px;flex:none;color:var(--pen)}#lockbox p{margin:0;font-size:16px;line-height:1.45;color:var(--soft)}
+#lockbox label{display:grid;gap:6px;font-size:14px;font-weight:600;color:var(--soft)}#lockbox .pw{display:flex;align-items:center;background:var(--well);border-radius:13px;box-shadow:inset 0 0 0 1px var(--edge)}#lockbox .pw:focus-within{box-shadow:inset 0 0 0 2px var(--pen)}
+#lockbox .pw input{flex:1;min-width:0;height:50px;border:0;background:none;outline:0;padding:0 14px;font:500 17px/1.2 inherit;font-family:inherit;color:var(--ink)}#lockbox .pw button{height:50px;padding:0 14px;font-size:14px;font-weight:600;color:var(--pen)}
+#lockbox .ghost{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}#lockbox .err{color:light-dark(#c42c45,#ff9aa8);font-weight:600}#lockbox .err:empty{display:none}#lockbox .row2{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}#lockbox .row2 .btn{flex:1 1 auto;justify-content:center;text-align:center}
+#lockbox .btn{min-height:48px;border-radius:14px;padding:0 18px;background:var(--bar);color:var(--bar-ink);font-size:16px;font-weight:600}#lockbox .btn:disabled{opacity:.6}#lockbox .btn.ghosty{background:var(--well);color:var(--ink)}#lockbox .help{font-size:14px}
+#lockbox code{display:block;font:600 21px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.03em;text-align:center;background:var(--well);border-radius:14px;padding:16px 10px;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;color:var(--ink)}
+@media (max-width:559px){#lockbox{place-items:start center;padding-top:max(20px,8vh)}#lockbox code{font-size:18px}}
 #toast{position:fixed;z-index:40;left:50%;bottom:calc(98px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;align-items:center;gap:16px;background:var(--ink);color:var(--paper);border-radius:14px;padding:12px 18px;width:max-content;max-width:min(520px,calc(100vw - 24px));font-size:15px;line-height:1.35}
 #toast button{font-weight:700;text-decoration:underline;text-underline-offset:4px;min-height:32px;white-space:nowrap}
 </style>
@@ -256,7 +270,7 @@ body.gated>:not(#gate){visibility:hidden}
 <input type="file" id="in-board" multiple hidden>
 <input type="file" id="in-img" hidden accept="image/png,image/jpeg,image/webp,image/gif">
 <main id="gate" hidden><div><i aria-hidden="true"></i><h1></h1><p></p><a class="btn" href="./"></a></div></main>
-<script src="cloud.js?v=94dd59c4cb6b"></script>
-<script src="app.js?v=94dd59c4cb6b"></script>
+<script src="cloud.js?v=25eca3ce358c"></script>
+<script src="app.js?v=25eca3ce358c"></script>
 </body>
 </html>

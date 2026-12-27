@@ -15,7 +15,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), clone = v => JSON.parse(JSON.stringify(v));
 const still = matchMedia('(prefers-reduced-motion:reduce)');
 /* Одна и та же доска живёт внутри Claude и на своём сайте. site есть только на сайте: там хранилище Google Диск, см. cloud.js */
-const site = window.claude?.site || null;
+const site = window.claude?.site || null, vault = site?.vault || null;  /* vault: замок секретных карточек, см. 11-secret.js */
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem('doska-' + k)); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem('doska-' + k) : localStorage.setItem('doska-' + k, JSON.stringify(v)); } catch {} }
@@ -41,7 +41,7 @@ const INKS = { cobalt: ['#2342c4', '#9dbcff'], tomato: ['#c9342a', '#ffb7a2'], s
 
 /* ---------- Состояние ---------- */
 const CW = 260, CH = 290, TINY = 34, HUGE = 3e4, TEXT = 30, DOC = .6, ZMIN = 1e-15, ZMAX = 1e12;
-const KEYS = ['k', 'x', 'y', 'w', 'h', 's', 'z', 't', 'c', 'v', 'g', 'pv', 'n', 'a', 'ci', 'd', 'aw', 'b', 'r', 'p', 'f', 'mv', 'nm', 'l', 'lw', 'hl', 'o', 'tt'];
+const KEYS = ['k', 'x', 'y', 'w', 'h', 's', 'z', 't', 'c', 'v', 'g', 'pv', 'n', 'a', 'ci', 'd', 'aw', 'b', 'r', 'p', 'f', 'mv', 'nm', 'l', 'lw', 'hl', 'o', 'tt', 'q'];
 const items = new Map(), nodes = new Map(), gnodes = new Map(), sel = new Set(), bodies = new Map(), late = new Map();
 const cam = { x: 0, y: 0, z: 1 }, O = { x: 0, y: 0 };
 let S = null;  /* на какой мы доске: null основная, иначе id карточки, внутри которой мы находимся */
@@ -56,6 +56,7 @@ const norm = (d, id) => { const k = d.k === 'text' && d.m ? 'memo' : KINDS.inclu
   w: clamp(num(d.w, CW), LEAST[k] || 20, 1e18), h: clamp(num(d.h, CH), LEAST[k] || 20, 1e18), s: clamp(num(d.s, 1), 1e-15, 1e15), z: num(d.z, 0), t: String(d.t ?? ''),
   c: PAL[d.c] ? d.c : 'cobalt', v: Number.isInteger(d.v) ? d.v : 0, g: d.g || null, pv: Array.isArray(d.pv) ? d.pv : [], n: Array.isArray(d.n) ? d.n : null,
   a: d.a && d.a.id ? d.a : null, ci: typeof d.ci === 'string' ? d.ci : null, u: num(d.u, 0), d: num(d.d, 0),
+  q: k === 'note' && d.q ? 1 : null,  /* секретная карточка */
   aw: k === 'text' ? (d.aw === 0 ? 0 : 1) : null, b: k === 'text' ? (d.b === 0 ? 0 : 1) : null,  /* надпись: ширина по тексту или заданная, жирная или обычная */
   r: word && Array.isArray(d.r) && d.r.length ? d.r : null, p: d.p ? String(d.p) : null, f: d.p && d.f ? String(d.f) : null, mv: d.mv ? 1 : null,
   nm: k === 'memo' ? String(d.nm ?? '') : null,  /* заметка: название. Размер у неё тот, который ей дали, лишний текст листается внутри */
@@ -79,6 +80,9 @@ const expand = ids => { const r = new Set(ids); for (const id of ids) if (isGrou
 const linesOf = i => i.r || i.t.split('\n').map(l => ({ t: 'p', x: l ? [l] : [] }));
 /* counts: сколько предметов в группе */
 function recount() { counts = new Map(); for (const i of items.values()) if (i.g && !i.d && i.k !== 'ink') counts.set(i.g, (counts.get(i.g) || 0) + 1); }
+/* inVault: доска лежит внутри секретной карточки или сама секретная. rootOf: самая внешняя секретная карточка над ней */
+const rootOf = id => { let r = null; for (let n = 0, i = items.get(id); i && n < 99; n++) { if (i.q) r = i.id; i = i.p && items.get(i.p); } return r; }, inVault = id => !!(vault && id && rootOf(id));
+const hushed = (path, d) => inVault(path.startsWith('items/') ? d?.p : path.slice(7));
 const blob = id => (site ? '_blob/' : '/_blob/') + encodeURIComponent(id);
 const toWorld = (sx, sy) => ({ x: (sx - W / 2) / cam.z + cam.x, y: (sy - H / 2) / cam.z + cam.y });
 const toScreen = (x, y) => ({ x: (x - cam.x) * cam.z + W / 2, y: (y - cam.y) * cam.z + H / 2 });
@@ -90,7 +94,7 @@ const busy = p => inq.has(p) || busyP.has(p) || lost.has(p);
 function write(path, data) { if (!db) { showState(); return; } lost.delete(path); inq.set(path, data); pump(); showState(); }
 function pump() { while (busyP.size < 4) { const p = [...inq.keys()].find(k => !busyP.has(k)); if (!p) break; const d = inq.get(p); inq.delete(p); busyP.set(p, d); send(p, d, 0); } }
 async function send(p, data, n) {
-  try { const r = db.doc(p); await (data ? r.set(data) : r.delete()); offline = false; }
+  try { const r = db.doc(p); await (data ? r.set(data, hushed(p, data) ? { secret: true } : undefined) : r.delete()); offline = false; }
   catch (e) {
     const c = e?.code || '';
     if (['unavailable', 'resource_exhausted', 'upstream_error'].includes(c) && n < 8) {
@@ -109,7 +113,7 @@ function showState() {
   const q = $('#h-state'), m = !S ? '' : note || (bad ? s : ''); q.textContent = m; q.hidden = !m;  /* внутри карточки состояние видно, только если что-то не так */
 }
 const again = () => { if (site?.knock) { site.knock(); return; } for (const [p, d] of [...lost]) write(p, d); }; $('#h-state').onclick = again; if (site) site.onnote = () => showState();
-const flushLocal = () => { saveTitle(); saveText(); saveCam(); const all = [...new Map([...busyP, ...lost, ...inq])]; store.set('pending', all.length ? all : null); };
+const flushLocal = () => { saveTitle(); saveText(); saveCam(); const all = [...new Map([...busyP, ...lost, ...inq])].filter(([p, d]) => !hushed(p, d));  /* секретное открытым текстом здесь не оставляем */ store.set('pending', all.length ? all : null); };
 addEventListener('pagehide', flushLocal); doc.addEventListener('visibilitychange', () => { if (doc.hidden) flushLocal(); });
 
 /* ---------- История действий ---------- */
@@ -263,7 +267,7 @@ function paint(n, it) {
   n.className = `card ${it.k}${flat ? ' solid' : ''}${flat && it.v < 0 ? ' plain' : ''}${pic ? ' pic' : ''}${name ? '' : ' bare'}${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}`;
   n.style.setProperty('--w', it.w + 'px'); n.style.setProperty('--h', it.h + 'px'); n.style.setProperty('--bg', p.bg); n.style.setProperty('--on', p.on); n.style.setProperty('--fs', nameSize(name || 'Без названия', it.w, it.h)); n.style.zIndex = it.z;
   n.setAttribute('aria-label', name || (it.k === 'photo' ? 'Фото' : 'Карточка без названия')); const txt = el('div', 'txt'); txt.append(el('h3', name ? '' : 'no', name || 'Без названия')); n.replaceChildren(txt);
-  if (pic) { const cov = el('div', 'cover'); coverInto(cov, it); n.prepend(cov); } if (kd) (flat ? n : n.firstChild).append(el('span', 'kind', kd)); if (it._up) n.append(el('div', 'wait', it._pc ? `Загружаю, ${it._pc}%` : 'Загружаю'));
+  if (pic) { const cov = el('div', 'cover'); coverInto(cov, it); n.prepend(cov); } if (kd) (flat ? n : n.firstChild).append(el('span', 'kind', kd)); if (it.q) { const l = el('span', 'lock'); l.innerHTML = icon(vault?.state === 'open' ? 'unlock' : 'lock'); n.append(l); } if (it._up) n.append(el('div', 'wait', it._pc ? `Загружаю, ${it._pc}%` : 'Загружаю'));
 }
 function drawGroups() {
   const z = cam.z, seen = new Set();
@@ -328,7 +332,7 @@ const toggle = id => select(sel.has(id) ? [...sel].filter(x => x !== id) : [...s
 function renderCtx() {
   const ids = [...sel], one = ids.length === 1 ? items.get(ids[0]) : null, g = isGroup(one), a = []; closePop(); doc.body.classList.toggle('has-sel', ids.length > 0); ctx.hidden = !ids.length && !pickMode; if (ctx.hidden) return; if (pickMode) doc.body.classList.add('has-sel');
   if (one && !g && one.k !== 'ink') a.push(...(one.k === 'memo' ? [['line', 'Писать', () => editText(one.id)], ['name', 'Имя', () => editText(one.id, false, null, true)]] : one.k === 'text' ? [['name', 'Изменить', () => editText(one.id)]] : [['open', /^video\//.test(one.a?.type) ? 'Смотреть' : /^audio\//.test(one.a?.type) ? 'Слушать' : 'Открыть', () => enter(one.id)]]));
-  if (g) a.push(['name', 'Имя', () => rename(one.id)]);
+  if (g) a.push(['name', 'Имя', () => rename(one.id)]); if (vault && one?.k === 'note' && !inVault(one.p)) a.push(['lock', 'Секрет', e => one.q ? openLock(e.currentTarget, one.id) : makeSecret(one.id)]);
   if (ids.length > 1 && ids.some(i => !isGroup(items.get(i)))) a.push(['group', 'В группу', makeGroup]);
   if (!(one && one.k === 'photo')) a.push(['color', 'Цвет', e => openPop(e.currentTarget, [...sel])]);
   if (ids.length) a.push(['less', 'Меньше', () => scaleSel(.8)], ['more', 'Больше', () => scaleSel(1.25)]);
@@ -532,7 +536,7 @@ function editText(id, fresh, at, name) {
 }
 const blank = () => T.x.classList.toggle('blank', !T.x.textContent.replace(/[\n\u200b]/g, '') && (!T.txt || (B.children.length < 2 && (B.firstElementChild?.dataset.t || 'p') === 'p')));
 /* После каждой правки: размер, место на экране, сохранение */
-function onType() { const it = T && items.get(T.id); if (!it) return; blank(); if (words(it)) sizeText(it, T.n); else T.n.style.setProperty('--fs', nameSize(T.x.textContent || 'Название', it.w, it.h)); keepText(); touch(); clearTimeout(T.t); T.t = setTimeout(saveText, 500); if (T.txt) { clearTimeout(T.ht); T.ht = setTimeout(remember, 300); } }
+function onType() { const it = T && items.get(T.id); if (!it) return; blank(); if (words(it)) sizeText(it, T.n); else T.n.style.setProperty('--fs', nameSize(T.x.textContent || 'Название', it.w, it.h)); keepText(); touch(); clearTimeout(T.t); T.t = setTimeout(saveText, inVault(it.p) ? 150 : 500); if (T.txt) { clearTimeout(T.ht); T.ht = setTimeout(remember, 300); } }
 /* Что набрано: t простой текст, r строки с оформлением, если оно есть */
 function typed() {
   if (!T.txt) return { t: T.x.textContent.replace(/[\s\u00a0]+/g, ' ').trim().slice(0, 300) };
@@ -584,6 +588,7 @@ function remove(ids) {
 }
 /* Копия берёт с собой и всё, что лежит внутри карточки, на любую глубину */
 async function duplicate() {
+  if (vault && vault.state !== 'open') { const l = new Set(expand(sel)); for (let n = -1; n !== l.size;) { n = l.size; for (const i of items.values()) if (i.p && l.has(i.p)) l.add(i.id); } if ([...l].some(i => items.get(i)?.q)) { askOpen(duplicate, 'Нужен пароль'); return; } }
   const ids = expand(sel).filter(alive), map = new Map(ids.map(i => [i, uid()])), before = new Map(), d = 26 / cam.z, fresh = [];
   const copy = (o, id, more) => { items.set(id, norm({ ...clone(pack(o)), z: ++topZ, ...more }, id)); before.set(id, null); if (roomy(o)) fresh.push([o.id, id]); };
   for (const id of ids) { const o = items.get(id); if (!o._up) copy(o, map.get(id), { x: o.x + d, y: o.y + d, g: map.get(o.g) || o.g, o: map.get(o.o) || o.o }); }
@@ -607,7 +612,7 @@ function openPop(btn, ids, gear) {
       const r = el('div', 'row'), f = el('button', '', 'Своё фото'); r.append(f); f.onclick = () => pickImage(async file => { toast('Загружаю фото'); const u = await uploadImage(file); if (u) { apply(i => { if (isCard(i)) i.ci = u.p || u.id; }); toast('Фото на карточке'); } });
       if (flat.some(i => i.ci)) { const n = el('button', '', 'Убрать фото'); n.onclick = () => apply(i => { if (isCard(i)) i.ci = null; }); r.append(n); } pop.append(r);
     }
-    if (gear) { const g = el('div', 'gear'), add = (ic, t, fn) => { const b = el('button'); b.innerHTML = icon(ic); b.append(t); b.onclick = fn; g.append(b); }; if (saver) add('save', 'Скачать', () => { closePop(); saveAs(); }); add('bin', 'Удалить карточку', () => { const id = S; leave(); remove([id]); }); pop.append(g); }
+    if (gear) { const g = el('div', 'gear'), add = (ic, t, fn) => { const b = el('button'); b.innerHTML = icon(ic); b.append(t); b.onclick = fn; g.append(b); }; if (saver) add('save', 'Скачать', () => { closePop(); saveAs(); }); lockItems(one.id, (ic, t, fn) => add(ic, t, () => { closePop(); fn(); })); add('bin', 'Удалить карточку', () => { const id = S; leave(); remove([id]); }); pop.append(g); }
   };
   fill(); pop.hidden = false; const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight; pop.style.left = clamp(r.left + r.width / 2 - w / 2, 10, innerWidth - w - 10) + 'px'; pop.style.top = (r.bottom + 10 + h < innerHeight ? r.bottom + 10 : Math.max(10, r.top - h - 12)) + 'px';
 }
@@ -746,9 +751,9 @@ $('#p-undo').onclick = () => { pen.last = null; undo(); }; $('#p-done').onclick 
 /* ---------- Фото и файлы ---------- */
 const LIMIT = site ? site.limit : 32 * 1024 * 1024;
 const whyNot = site ? { full: 'Диск Google заполнен. Освободите место или расширьте хранилище', login: 'Вход закончился. Войдите снова и добавьте файл ещё раз', store_unavailable: 'Нет связи. Добавьте файл, когда интернет появится' } : { too_large: 'Файл больше 32 МБ, в пробную доску он не поместится', unsupported_type: 'Такой файл пробная доска не принимает. Подойдут фото, видео MP4 и WebM, PDF и текст', quota_or_state: 'Место для файлов в пробной доске закончилось', rate_limited: 'Слишком много файлов сразу, добавьте остальные через минуту' };
-async function upload(b, type, progress) {
+async function upload(b, type, progress, on = S) {
   if (!assets) { toast('Здесь файлы не загружаются. Откройте доску под своим аккаунтом'); return null; } if (b.size > LIMIT) { toast(whyNot.too_large); return null; }
-  for (let n = 0; ; n++) try { return await assets.upload(b, { type, progress }); } catch (e) { if (n < 2 && ['store_unavailable', 'upstream_error', 'rate_limited'].includes(e?.code)) { await wait(1200 * (n + 1)); continue; } toast(whyNot[e?.code] || 'Файл не загрузился, попробуйте ещё раз'); return null; }
+  for (let n = 0; ; n++) try { return await assets.upload(b, { type, progress, secret: inVault(on) ? rootOf(on) : undefined }); } catch (e) { if (n < 2 && ['store_unavailable', 'upstream_error', 'rate_limited'].includes(e?.code)) { await wait(1200 * (n + 1)); continue; } toast(whyNot[e?.code] || 'Файл не загрузился, попробуйте ещё раз'); return null; }
 }
 const toBlob = (c, t, q) => new Promise(r => c.toBlob(r, t, q));
 async function shrink(src, w, h, max, alpha) { const k = Math.min(1, max / Math.max(w, h)), c = el('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); let b = alpha ? await toBlob(c, 'image/webp', .85) : null; if (!b || b.type !== 'image/webp') b = await toBlob(c, alpha ? 'image/png' : 'image/jpeg', .84); return b; }
@@ -778,7 +783,7 @@ async function addFiles(files, at) {
   if (made.length && S === me) { const b = bounds(made), a = toScreen(b.x, b.y), z = toScreen(b.x + b.w, b.y + b.h); if (a.x < 0 || a.y < topIn() + 60 || z.x > W || z.y > H - foot() + 8) flyTo(made.length === 1 ? viewOf(made[0]) : camFor(b, cam.z)); }
   if (bad.length) toast(`${bad.length === 1 ? '«' + bad[0] + '»: такой файл' : 'Часть файлов'} пробная доска не принимает. Подойдут фото, видео MP4 и WebM, PDF и текст`);
   for (const [it, f, l] of jobs) {
-    const p = l.prev ? await upload(l.prev, l.prev.type) : null, o = l.prev && !p ? null : await upload(f, f.type, k => { const pc = Math.floor(k * 100); if (pc !== it._pc) { it._pc = pc; const w = nodes.get(it.id)?.querySelector('.wait'); if (w) w.textContent = `Загружаю, ${pc}%`; } }); if (!o || it.d) { dropLocal(it.id); hint(); touch(); continue; }
+    const p = l.prev ? await upload(l.prev, l.prev.type, null, me) : null, o = l.prev && !p ? null : await upload(f, f.type, k => { const pc = Math.floor(k * 100); if (pc !== it._pc) { it._pc = pc; const w = nodes.get(it.id)?.querySelector('.wait'); if (w) w.textContent = `Загружаю, ${pc}%`; } }, me); if (!o || it.d) { dropLocal(it.id); hint(); touch(); continue; }
     it.a = { id: o.id, p: p?.id || null, type: f.type, name: f.name, size: f.size, w: l.w || 0, h: l.h || 0 }; delete it._up; delete it._pc; commit(new Map([[it.id, null]])); repaint(it.id);
   }
 }
@@ -803,7 +808,7 @@ function go(id) {
 }
 /* Войти в карточку. Доска вырастает из неё, а при выходе уменьшается обратно */
 function enter(id, o = {}) {
-  const it = items.get(id); if (!roomy(it) || it._up || !reach(it)) return; const r = !o.flat && nodes.get(id)?.getBoundingClientRect(), seen = cams.has(id) || camsKept.has(id); go(id); if (!o.flat && !o.goto) stage?.n.querySelector('video,audio')?.play().catch(() => {});  /* видео и звук запускаются сразу */
+  const it = items.get(id); if (!roomy(it) || it._up || !reach(it)) return; if (it.q && vault?.state !== 'open') { if (!o.flat) askOpen(() => enter(id, o), nameOf(it)); return; } const r = !o.flat && nodes.get(id)?.getBoundingClientRect(), seen = cams.has(id) || camsKept.has(id); go(id); if (!o.flat && !o.goto) stage?.n.querySelector('video,audio')?.play().catch(() => {});  /* видео и звук запускаются сразу */
   if (r) grow([{ transform: `translate(${r.left}px,${r.top}px) scale(${r.width / W},${r.height / H})`, opacity: .15 }, { transform: 'none', opacity: 1 }]);
   adopt(id).then(moved => { if (S !== id) return; if (moved && !seen) { first0(); rebase(); } hint(); touch(); if (o.goto && here(items.get(o.goto) || {})) { const i = items.get(o.goto); select([i.id]); flyTo(viewOf(i), 0); } });
 }
@@ -1040,21 +1045,24 @@ const to64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload
 const from64 = (s, type) => { const t = atob(s), a = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) a[i] = t.charCodeAt(i); return new Blob([a], { type }); };
 async function copyAll() {
   endText(); saveTitle(); toast('Собираю копию доски'); const out = { format: 'my-space-copy', v: 1, made: new Date().toISOString(), items: {}, bodies: {}, files: {} }, need = new Map(); let miss = 0;
-  for (const i of items.values()) { if (i._up) continue; out.items[i.id] = pack(i); if (i.a?.id) need.set(i.a.id, { name: i.a.name || '', type: i.a.type || '' }); for (const q of [i.a?.p, i.ci]) if (q && !need.has(q)) need.set(q, { name: '', type: '' }); }
-  for (const i of items.values()) if (roomy(i) && !i._up) { try { const s = await db.doc('bodies/' + i.id).get(); if (s.exists) out.bodies[i.id] = clone(s.data()); } catch { if (!i.mv) miss++; } }
+  for (const i of items.values()) { if (i._up || inVault(i.p)) continue; out.items[i.id] = pack(i); if (i.a?.id) need.set(i.a.id, { name: i.a.name || '', type: i.a.type || '' }); for (const q of [i.a?.p, i.ci]) if (q && !need.has(q)) need.set(q, { name: '', type: '' }); }
+  for (const i of items.values()) if (roomy(i) && !i._up && !inVault(i.id)) { try { const s = await db.doc('bodies/' + i.id).get(); if (s.exists) out.bodies[i.id] = clone(s.data()); } catch { if (!i.mv) miss++; } }
   let n = 0; for (const [id, f] of need) { n++; if (need.size > 3) toast(`Собираю копию доски, файл ${n} из ${need.size}`); try { const r = await fetch(blob(id)); if (!r.ok) throw 0; const b = await r.blob(); out.files[id] = { name: f.name, type: f.type || b.type, size: b.size, data: await to64(b) }; } catch { miss++; } }
+  /* секретные карточки едут в копии зашифрованными, как и лежат на Диске */
+  if (vault && vault.state !== 'none') try { out.sealed = vault.pack(); out.sealedFiles = {}; for (const [id, f] of Object.entries(await vault.files([...items.values()].filter(i => i.q).map(i => i.id)))) out.sealedFiles[id] = { ms: f.ms, s: f.s, data: await to64(f.body) }; } catch { miss++; }
   if (miss) { toast(`Не получилось прочитать: ${miss} ${plural(miss, 'файл', 'файла', 'файлов')}. Проверьте связь и попробуйте ещё раз`); return; }
   try { await saver.save({ filename: `My space копия ${out.made.slice(0, 10)}.json`, data: JSON.stringify(out) }); toast('Копия скачана'); } catch (e) { if (e?.code !== 'declined') toast('Скачать копию не получилось. Попробуйте на компьютере'); else $('#toast').hidden = true; }
 }
 /* Загрузка копии: файлы ложатся в хранилище заново, предметы получают новые номера файлов. То, что здесь уже новее, не трогаем */
 async function bringCopy(file) {
   let c; try { c = JSON.parse(await file.text()); } catch {} if (c?.format !== 'my-space-copy' || !c.items) { toast('Это не копия доски'); return; }
-  const l = Object.entries(c.items).filter(([id, d]) => d && (!items.has(id) || (items.get(id).u || 0) < (d.u || 0))), used = new Set(l.flatMap(([, d]) => [d.a?.id, d.a?.p, d.ci]).filter(Boolean)), ids = new Map(), files = Object.entries(c.files || {}).filter(([id]) => used.has(id)); let n = 0;
-  if (!l.length) { toast('Всё из этой копии здесь уже есть'); return; }
+  const l = Object.entries(c.items).filter(([id, d]) => d && (!items.has(id) || (items.get(id).u || 0) < (d.u || 0))), used = new Set(l.flatMap(([, d]) => [d.a?.id, d.a?.p, d.ci]).filter(Boolean)), ids = new Map(), files = Object.entries(c.files || {}).filter(([id]) => used.has(id)), hid = c.sealed && vault ? vault.fresh(c.sealed) : 0; let n = 0;
+  if (!l.length && !hid) { toast('Всё из этой копии здесь уже есть'); return; }
   for (const [id, f] of files) { n++; toast(`Переношу файлы: ${n} из ${files.length}`); const b = from64(f.data, f.type), r = await upload(f.name ? new File([b], f.name, { type: f.type }) : b, f.type); if (!r) { toast('Перенос остановился: файл не загрузился. Попробуйте ещё раз, лишнего не появится'); return; } ids.set(id, r.id); }
   toast('Переношу карточки'); const at = id => id ? ids.get(id) || id : id;
   for (const [id, b] of Object.entries(c.bodies || {})) if (c.items[id]) { const s = await db.doc('bodies/' + id).get(); if (!s.exists) await db.doc('bodies/' + id).set({ ...b, b: (b.b || []).map(q => q.a ? { ...q, a: { ...q.a, id: at(q.a.id), p: at(q.a.p) } } : q) }); }
   for (const [id, d] of l) { const v = { ...d, ...(d.a && { a: { ...d.a, id: at(d.a.id), p: at(d.a.p) } }), ...(d.ci && { ci: at(d.ci) }) }; take(id, v); write('items/' + id, v); }
+  if (hid) try { await settled(); await vault.bring(c.sealed, Object.fromEntries(Object.entries(c.sealedFiles || {}).map(([id, f]) => [id, { ms: f.ms, s: f.s, body: from64(f.data, 'application/octet-stream') }]))); } catch { toast('Секретные карточки перенеслись не полностью. Загрузите копию ещё раз'); return; }
   recount(); hint(); if (!S) fitAll(700); touch(); const k = l.filter(([, d]) => !d.d).length; toast(`Перенёс ${k} ${plural(k, 'предмет', 'предмета', 'предметов')}`);
 }
 const copyIn = el('input'); copyIn.type = 'file'; copyIn.accept = 'application/json,.json'; copyIn.onchange = () => { const f = copyIn.files[0]; copyIn.value = ''; if (f) bringCopy(f); };
@@ -1065,6 +1073,57 @@ function openMain() {
   if (saver && db) add('save', 'Скачать копию доски', copyAll); if (site) { add('photo', 'Загрузить копию', () => copyIn.click()); add('back', 'Выйти', () => site.logout()); } pop.append(g); pop.hidden = false; const r = btn.getBoundingClientRect(); pop.style.left = Math.max(10, r.left) + 'px'; pop.style.top = r.bottom + 10 + 'px';
 }
 $('#top').onclick = () => { if (lost.size || site?.knock) again(); else if (!locked && ready) openMain(); };
+/* ---------- Секретные карточки ---------- */
+/* Обычная карточка с замком (q). Шифрует и хранит ключ cloud.js, здесь только окошки, кнопки и то, что доска забывает, когда замок закрыли. inVault и vault объявлены в начале */
+const box = el('div'); box.id = 'lockbox'; box.hidden = true; doc.body.append(box); for (const t of ['keydown', 'keyup', 'pointerdown', 'paste', 'wheel', 'contextmenu']) box.addEventListener(t, e => { e.stopPropagation(); if (t === 'keydown' && e.key === 'Escape') closeBox(); });
+function closeBox() { if (box.dataset.stay) return; box.hidden = true; box.replaceChildren(); board.focus({ preventScroll: true }); }
+/* Окошко с полями для пароля. fn возвращает текст ошибки или ничего, если всё получилось. Скрытое имя нужно, чтобы «Пароли» на iPhone и Mac предложили сохранить пароль и подставили его потом */
+function askBox({ title, text, fields = [], button, busyText, fn, extra }) {
+  endText(); closePop(); const f = el('form'), who = el('input', 'ghost'), err = el('p', 'err'), ok = el('button', 'btn', button), no = el('button', 'btn ghosty', 'Отмена'), row = el('div', 'row2'); delete box.dataset.stay; f.noValidate = true; f.setAttribute('autocomplete', 'on'); who.type = 'text'; who.name = 'username'; who.autocomplete = 'username'; who.value = 'Секретные карточки'; who.tabIndex = -1; who.setAttribute('aria-hidden', 'true'); err.setAttribute('role', 'alert'); no.type = 'button'; no.onclick = closeBox;
+  const inputs = fields.map(([name, kind], n) => { const l = el('label', '', name), w = el('div', 'pw'), i = el('input'), see = el('button', '', 'Показать'); i.type = 'password'; i.name = kind + n; i.autocomplete = kind; i.spellcheck = false; i.autocapitalize = 'off'; see.type = 'button'; see.onclick = () => { const on = i.type === 'password'; i.type = on ? 'text' : 'password'; see.textContent = on ? 'Скрыть' : 'Показать'; i.focus(); }; w.append(i, see); l.append(w); return [l, i]; });
+  const h = el('h2'); h.innerHTML = icon('lock'); h.append(title); f.append(h, ...(text ? [el('p', '', text)] : []), who, ...inputs.map(x => x[0]), err, row); row.append(ok, no); if (extra) f.append(extra);
+  f.onsubmit = async e => { e.preventDefault(); if (ok.disabled) return; err.textContent = ''; ok.disabled = true; if (busyText) ok.textContent = busyText; let bad; try { bad = await fn(...inputs.map(x => x[1].value)); } catch (x) { console.error(x); bad = 'Не получилось. Попробуйте ещё раз'; } ok.disabled = false; ok.textContent = button; if (bad) { err.textContent = bad; inputs[0]?.[1].focus(); } };
+  box.replaceChildren(f); box.hidden = false; box.onclick = e => { if (e.target === box) closeBox(); }; (inputs[0]?.[1] || ok).focus({ preventScroll: true });
+}
+const weak = (a, b) => a.length < 8 ? 'Нужно хотя бы 8 знаков' : /^(.)\1*$/.test(a) || /^\d{1,11}$/.test(a) || '0123456789qwertyuiopйцукенгшщзхъ'.includes(a.toLowerCase()) ? 'Такой пароль легко подобрать. Лучше фраза из нескольких слов' : a !== b ? 'Пароли не совпали' : '';
+function askNew(then) {
+  askBox({ title: 'Придумайте пароль', text: 'Он один на все секретные карточки. Лучше всего фраза из трёх или четырёх слов.', fields: [['Новый пароль', 'new-password'], ['Ещё раз', 'new-password']], button: 'Дальше', busyText: 'Минуту', fn: async (a, b) => { const w = weak(a, b); if (w) return w; showCode(await vault.make(a), then); } });
+}
+/* Запасной код показывается один раз */
+function showCode(code, then) {
+  const c = el('div'), h = el('h2'), k = el('code', '', code), row = el('div', 'row2'), copy = el('button', 'btn', 'Скопировать'), ok = el('button', 'btn ghosty', 'Сохранил, дальше'); h.innerHTML = icon('lock'); h.append('Запасной код'); copy.onclick = async () => { try { await navigator.clipboard.writeText(code); copy.textContent = 'Скопировано'; } catch { const r = doc.createRange(); r.selectNodeContents(k); getSelection().removeAllRanges(); getSelection().addRange(r); } }; ok.onclick = () => { delete box.dataset.stay; closeBox(); then?.(); };
+  c.className = 'form'; row.append(copy, ok); c.append(h, el('p', '', 'Если забудете пароль, карточки откроет этот код. Больше он нигде не покажется. Сохраните его в приложении «Пароли» или запишите на бумаге.'), k, row); box.replaceChildren(c); box.hidden = false; box.dataset.stay = 1; copy.focus({ preventScroll: true });
+}
+function askOpen(then, name) {
+  const help = el('p', 'help', 'Забыли пароль? Введите сюда запасной код, буквы и цифры по четыре через чёрточку.');
+  askBox({ title: name || 'Секретная карточка', text: 'Введите пароль от секретных карточек.', fields: [['Пароль', 'current-password']], button: 'Открыть', busyText: 'Открываю', extra: help, fn: async a => { if (!a) return 'Введите пароль'; if (!await vault.open(a)) return 'Пароль не подошёл'; closeBox(); then?.(); } });
+}
+const askChange = () => askBox({ title: 'Сменить пароль', text: 'Новый пароль подойдёт ко всем секретным карточкам. Запасной код останется прежним.', fields: [['Старый пароль или запасной код', 'current-password'], ['Новый пароль', 'new-password'], ['Ещё раз', 'new-password']], button: 'Сменить', busyText: 'Меняю', fn: async (o, a, b) => { const w = weak(a, b); if (w) return w; if (!await vault.change(o, a)) return 'Старый пароль не подошёл'; closeBox(); toast('Пароль сменён'); } });
+/* Дождаться, пока всё набранное попадёт в хранилище */
+async function settled() { endText(); saveTitle(); for (let n = 0; n < 160 && (inq.size || busyP.size); n++) await wait(25); }
+const withKey = (fn, name) => vault.state === 'open' ? fn() : vault.state === 'none' ? askNew(fn) : askOpen(fn, name);
+function makeSecret(id) { withKey(async () => { await settled(); if (!alive(id)) return; await vault.cover(id, true); toast('Карточка теперь секретная'); renderCtx(); }, 'Нужен пароль'); }
+function dropSecret(id) { withKey(() => askBox({ title: 'Снять замок?', text: 'Карточка станет обычной. Всё, что внутри, будет лежать на Диске без шифра.', button: 'Снять замок', busyText: 'Снимаю', fn: async () => { await settled(); await vault.cover(id, false); closeBox(); toast('Замок снят'); renderCtx(); } }), nameOf(items.get(id))); }
+/* Кнопки замка в меню карточки. Внутри секретной всё и так закрыто, там они не нужны */
+function lockItems(id, add) {
+  const it = items.get(id); if (!vault || it?.k !== 'note' || inVault(it.p)) return; if (!it.q) { add('lock', 'Сделать секретной', () => makeSecret(id)); return; }
+  if (vault.state === 'open') add('lock', 'Закрыть на замок', () => lockNow()); add('key', 'Сменить пароль', askChange); add('unlock', 'Снять замок', () => dropSecret(id));
+}
+function openLock(btn, id) {
+  if (popFor === btn) { closePop(); return; } closePop(); popFor = btn; const g = el('div', 'gear'); lockItems(id, (ic, t, fn) => { const b = el('button'); b.innerHTML = icon(ic); b.append(t); b.onclick = () => { closePop(); fn(); }; g.append(b); }); pop.replaceChildren(g); pop.hidden = false; const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight; pop.style.left = clamp(r.left + r.width / 2 - w / 2, 10, innerWidth - w - 10) + 'px'; pop.style.top = (r.bottom + 10 + h < innerHeight ? r.bottom + 10 : Math.max(10, r.top - h - 12)) + 'px';
+}
+async function lockNow() { if ([...items.values()].some(i => i._up && inVault(i.p))) { toast('Подождите, пока загрузятся файлы'); return; } await vault.lock(); }
+if (vault) {
+  /* Замок закрывается: сохранить набранное, выйти из карточки и забыть всё, что было внутри */
+  vault.onlock = async () => {
+    await settled(); let to = S; while (to && inVault(to)) to = items.get(to)?.p || null; const was = to !== S; if (was) go(to); closePop(); closeBox(); $('#find').hidden = $('#bin').hidden = true; $('#q').value = ''; $('#found').replaceChildren();
+    for (const i of items.values()) if (i._src && inVault(i.p)) { URL.revokeObjectURL(i._src); delete i._src; }
+    for (const l of [hist, future]) for (let i = l.length; i--;) if (l[i].sp && inVault(l[i].sp)) l.splice(i, 1); for (const id of [...bodies.keys()]) if (inVault(id)) bodies.delete(id); await settled(); syncDock(); if (was) toast('Секретная карточка закрылась');
+  };
+  vault.onchange = () => { for (const i of items.values()) if (i.q) repaint(i.id); }; let told = 0;
+  vault.onwork = n => { if (n) toast(`Перекладываю файлы: осталось ${n}`); else if (told) toast('Файлы готовы'); told = n; };
+}
+
 /* ---------- Поиск и корзина ---------- */
 const dot = it => { const d = el('div', 'dot'); d.style.setProperty('--bg', PAL[it.c].bg); if (it.k === 'text') { d.textContent = 'Т'; d.classList.add('t'); d.style.color = `light-dark(${INKS[it.c]})`; } else if (it.k === 'ink') { d.classList.add('t'); d.innerHTML = icon('pen'); d.style.color = dye(it.c); } else if (it.k === 'memo') d.classList.add('m'); else if (it.k !== 'group') { d.classList.toggle('n', isCard(it) && it.v < 0); coverInto(d, it); } return d; };
 const nameOf = it => it.k === 'ink' ? 'Рисунок' : it.k === 'memo' ? (it.nm || it.t.split('\n').find(l => l.trim()) || 'Заметка').replace(/\s+/g, ' ').trim() : (it.k === 'text' ? it.t.split('\n').find(l => l.trim()) || 'Текст' : label(it)).replace(/\s+/g, ' ').trim() || (it.k === 'photo' ? it.a?.name || 'Фото' : it.k === 'group' ? 'Группа' : 'Без названия');
@@ -1163,6 +1222,6 @@ async function boot(d) {
 doc.fonts?.ready?.then(() => { if (S) fitTitle(); wordWs.clear(); for (const [id, n] of nodes) { const it = items.get(id); if (it?.k === 'memo') fitMemo(n); else if (isCard(it)) repaint(id); } touch(); });
 const start = d => boot(d).catch(() => { $('#hint-load').textContent = 'Доска не загрузилась. Обновите страницу.'; });
 /* Сайт раз в час обновляет себя сам, чтобы взять новый ключ к Диску. «Отменить» после этого должно работать как раньше */
-const stepsOut = () => [hist, future].map(l => l.slice(-60).map(c => [c.sp, JSON.parse(JSON.stringify(c, (k, v) => k[0] === '_' ? undefined : v))]));
+const stepsOut = () => [hist, future].map(l => l.filter(c => !inVault(c.sp)).slice(-60).map(c => [c.sp, JSON.parse(JSON.stringify(c, (k, v) => k[0] === '_' ? undefined : v))]));
 const hot = window.claude?.hot; hot?.snapshot?.(() => { saveTitle(); saveText(); return { cam: { ...(S ? cams.get(null) || cam : cam) }, open: S, inner: S ? { ...cam } : null, ...(site && { steps: stepsOut() }) }; }); if (hot?.ready) hot.ready(start); else start(hot?.data);
 })();
