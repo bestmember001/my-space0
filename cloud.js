@@ -28,8 +28,8 @@ const chan = 'BroadcastChannel' in window ? new BroadcastChannel('my-space') : n
 async function put(path, data, secret) {
   const was = docs.get(path), b = data ? boardOf(path, data) : was?.b || boardOf(path, null), more = []; if (!data && (!was || was.gone)) return;
   const v = data ? { u: tick(), b, d: JSON.parse(JSON.stringify(data)) } : { u: tick(), b, gone: 1 }; if (data && (secret || veiled(b))) { if (!safe) throw { code: 'locked' }; v.e = await seal(path, v); }
-  if (!data && was.d?.q) { for (const i of under(path.slice(6))) for (const [p, x] of docs) if (x.b === i && !x.gone) { docs.set(p, { u: tick(), b: i, gone: 1 }); dirty.add(i); more.push(p); } sweep(path.slice(6)); }  /* секретную карточку стёрли совсем: стирается и то, что внутри, даже если замок закрыт */
-  docs.set(path, v); dirty.add(b); if (was && was.b !== b) dirty.add(was.b); await keepDocs([path, ...more]); spread([path, ...more]); say(); soon(700);
+  if (!data && was.d?.q) { for (const i of under(path.slice(6))) for (const [p, x] of docs) if (x.b === i && !x.gone) { docs.set(p, { u: tick(), b: i, gone: 1 }); dirty.add(i); more.push(p); } toss('sweep', path.slice(6)); } if (!data) { const l = filesOf(was.d).filter(id => laid.has(id) && [...docs.values()].some(x => filesOf(x.d).includes(laid.get(id)))); if (l.length) toss('drop', ...l); }  /* секретную карточку стёрли совсем: стирается и то, что внутри, даже если замок закрыт */
+  docs.set(path, v); dirty.add(b); if (was && was.b !== b) dirty.add(was.b); if (stray(v)) mendSoon(); await keepDocs([path, ...more]); spread([path, ...more]); say(); soon(700);
 }
 /* Другим вкладкам этого браузера: секретное уходит только шифром */
 const spread = paths => chan?.postMessage({ docs: paths.map(p => { const v = docs.get(p); return [p, v.e ? { u: v.u, b: v.b, e: v.e } : v]; }) });
@@ -133,7 +133,7 @@ const vault = {
   async make(text) { const raw = rnd(32), k = [...rnd(4)].map(x => x.toString(16).padStart(2, '0')).join(''), code = newCode(), d = { made: Date.now(), pw: await wrap(raw, text), rc: await wrap(raw, codeOf(code)) }; await put('lock/' + k, d); await load1(k, raw); await unlocked(); return code; },
   async open(text) { const l = await rawKeys(text); if (!l.length) return false; for (const [k, raw] of l) await load1(k, raw); await unlocked(); return true; },
   async change(old, text) { const l = await rawKeys(old); if (!l.length) return false; for (const [k, raw] of l) await put('lock/' + k, { ...docs.get('lock/' + k).d, pw: await wrap(raw, text) }); return true; },
-  async lock() { if (!keys.size) return; await vault.onlock?.(); const l = sealed(); shut(); tell(l); vault.onchange?.(); },
+  async lock() { if (!keys.size) return; await vault.onlock?.(); owing(); const l = sealed(); shut(); tell(l); vault.onchange?.(); },
   /* Сделать карточку секретной или обычной вместе со всем, что внутри */
   async cover(id, on) {
     const me1 = 'items/' + id, ch = [me1], v0 = docs.get(me1), n0 = { u: tick(), b: v0.b, d: { ...v0.d } }; if (on) n0.d.q = 1; else delete n0.d.q; if (v0.e) n0.e = await seal(me1, n0); docs.set(me1, n0); dirty.add(v0.b);
@@ -148,26 +148,42 @@ const vault = {
     for (const [id, f] of Object.entries(files)) { let is = null; try { is = await jget(`${F}/${id}?fields=id,trashed`); } catch (e) { if (e.code !== 'gone') throw e; } if (is && !is.trashed) continue; const dirs = await folders(), r = await upload(f.body, { raw: { name: 'Секретный файл', mimeType: 'application/octet-stream', parents: [f.ms === 'prev' ? dirs.prev : dirs.files], appProperties: { ms: f.ms, s: f.s } } }); await put('alias/' + id, { to: r.id }); } say(); soon(50); return ch.length; }
 };
 site.vault = vault;
-/* Файлы, которые лежат не так, как их карточка: внутри секретной шифруются, после снятия замка расшифровываются. Старый файл стирается с Диска совсем */
-let unfinished = false;  /* связь пропала посреди дела: закончим, когда вернётся */
+/* Файлы, которые лежат не так, как их карточка: внутри секретной шифруются, после снятия замка расшифровываются. Так же, если копию вставили через границу замка. Старый файл стирается с Диска совсем, если больше никому не нужен */
+let unfinished = false, mendT = 0; const broken = new Set(), laid = new Map();  /* unfinished: связь пропала посреди дела, закончим, когда вернётся. broken: записи, чьего файла на Диске уже нет. laid: какой файл из какого сделали сейчас. Отменят вставку, и новый файл не нужен, если прежний цел: «Повторить» возьмёт его */
+const stray = v => !!v.d && filesOf(v.d).some(id => id.startsWith('s.') !== !!v.e);
+function mendSoon() { owing(); clearTimeout(mendT); mendT = setTimeout(() => vault.busy ? mendSoon() : mend(), 500); }
+/* owe: открытые файлы, которые ждут шифра. Пока замок закрыт, видно только по этому списку, что они ещё нужны */
+async function owing() { if (!keys.size) return; const l = [...new Set([...docs.values()].filter(v => v.e && v.d).flatMap(v => filesOf(v.d)).filter(id => !id.startsWith('s.')))]; if (!same(l, kv.owe || [])) await setKv('owe', l.length ? l : null); }
 async function mend() {
   if (vault.busy || !keys.size) return; vault.busy = true; unfinished = false; const moved = new Map(); let n = 0;
   try {
-    const wrong = [...docs].filter(([p, v]) => v.d && filesOf(v.d).some(id => id.startsWith('s.') !== !!v.e)); vault.onwork?.(wrong.length);
-    for (const [p] of wrong) {
-      const v = docs.get(p); if (!v?.d) continue; const root = v.e ? rootOf(v.b) : null, m = new Map();
-      for (const id of new Set(filesOf(v.d))) { if (id.startsWith('s.') === !!v.e) continue; if (!moved.has(id)) { const main = v.d.a?.id === id, b = await far(id, main ? v.d.a.name || 'Файл' : ''); moved.set(id, (await upload(b, { type: (main && v.d.a.type) || b.type, secret: root })).id); } m.set(id, moved.get(id)); }
-      if (!keys.size && v.e) return; const at = id => m.get(id) || id, d = JSON.parse(JSON.stringify(docs.get(p).d)); if (d.a) { d.a.id = at(d.a.id); if (d.a.p) d.a.p = at(d.a.p); } if (d.ci) d.ci = at(d.ci); if (Array.isArray(d.b)) for (const x of d.b) if (x?.a) { x.a.id = at(x.a.id); if (x.a.p) x.a.p = at(x.a.p); }
+    const wrong = [...docs].filter(([p, v]) => stray(v) && !broken.has(p)); vault.onwork?.(wrong.length); if (wrong.length) await owing();
+    for (const [p] of wrong) try {
+      if (!keys.size) { unfinished = true; break; } const v = docs.get(p); if (!v?.d) continue; const root = v.e ? rootOf(v.b) : null, m = new Map();
+      for (const id of new Set(filesOf(v.d))) { if (id.startsWith('s.') === !!v.e) continue; if (!moved.has(id)) { const main = v.d.a?.id === id; let b; try { b = await far(id, main ? v.d.a.name || 'Файл' : ''); } catch (e) { const had = e.code === 'missing' && [...laid].find(([, o]) => o === id)?.[0]; if (!had) throw e; m.set(id, had); continue; } moved.set(id, (await upload(b, { type: (main && v.d.a.type) || b.type, secret: root })).id); laid.set(moved.get(id), id); } m.set(id, moved.get(id)); }
+      const v1 = docs.get(p); if (!v1?.d) { if (!v1?.gone) unfinished = true; toss('drop', ...m.values()); continue; }  /* пока файл перекладывался, вставку отменили или замок закрыли */
+      const at = id => m.get(id) || id, d = JSON.parse(JSON.stringify(v1.d)); if (d.a) { d.a.id = at(d.a.id); if (d.a.p) d.a.p = at(d.a.p); } if (d.ci) d.ci = at(d.ci); if (Array.isArray(d.b)) for (const x of d.b) if (x?.a) { x.a.id = at(x.a.id); if (x.a.p) x.a.p = at(x.a.p); }
       if (d.u) d.u = Date.now(); await put(p, d); tell([p]); vault.onwork?.(wrong.length - ++n);
-    }
-    const used = new Set([...docs.values()].flatMap(v => filesOf(v.d))); for (const id of moved.keys()) if (!used.has(id)) { await g(`${F}/${bare(id)}`, { method: 'DELETE' }).catch(() => {}); window.caches?.open('blobs').then(c => c.delete(BLOB + id)).catch(() => {}); }
-  } catch (e) { unfinished = true; if (!['offline', 'key', 'store_unavailable'].includes(e?.code)) console.error('файлы секретной карточки', e?.code || e); } finally { vault.busy = false; vault.onwork?.(0); }
+    } catch (e) { if (e?.code !== 'missing') throw e; broken.add(p); n++; }
+    if (wrong.length) await owing();
+  } catch (e) { unfinished = true; if (!['offline', 'key', 'locked', 'store_unavailable'].includes(e?.code)) console.error('файлы секретной карточки', e?.code || e); } finally { vault.busy = false; vault.onwork?.(0); if (moved.size || kv.sweep || kv.drop) toss('drop', ...moved.keys()); }
 }
 /* Файл с Диска, который читается частями: целиком большое видео в память не поместится */
-async function far(id, name) { const get = async (a, z) => { const r = await fetch(BLOB + id, { headers: { range: `bytes=${a}-${z - 1}` } }); if (!r.ok) throw new Fail(r.status === 404 ? 'gone' : r.status === 423 ? 'locked' : 'offline'); return r; }, r0 = await get(0, 1), size = +/\/(\d+)/.exec(r0.headers.get('content-range') || '')?.[1] || 0; let at = -1, part = null; const BIG = 8 * 2 ** 20;
+async function far(id, name) { const get = async (a, z) => { const r = await fetch(BLOB + id, { headers: { range: `bytes=${a}-${z - 1}` } }); if (!r.ok) throw new Fail(r.status === 404 ? 'missing' : r.status === 423 ? 'locked' : 'offline'); return r; }, r0 = await get(0, 1), size = +/\/(\d+)/.exec(r0.headers.get('content-range') || '')?.[1] || 0; let at = -1, part = null; const BIG = 8 * 2 ** 20;
   return { name, size, type: r0.headers.get('content-type') || '', async slice(a, z) { z = Math.min(z, size); const o = []; while (a < z) { const k = Math.floor(a / BIG); if (k !== at) { part = await (await get(k * BIG, Math.min(size, (k + 1) * BIG))).blob(); at = k; } const e = Math.min(z, (k + 1) * BIG); o.push(part.slice(a - k * BIG, e - k * BIG)); a = e; } return new Blob(o); } }; }
 const rootOf = b => { let r = b; for (let n = 0; b && b !== 'main' && n < 99; n++) { const v = docs.get('items/' + b); if (!v) break; if (v.d?.q) r = b; b = v.b; } return r; };
-async function sweep(id) { try { for (const f of await list(`appProperties has { key='s' and value='${esc(id)}' } and trashed=false`, 'id,modifiedTime')) await g(`${F}/${f.id}`, { method: 'PATCH', headers: JS, body: '{"trashed":true}' }).catch(() => {}); } catch {} }
+/* Уборка файлов, которые больше никому не нужны. drop это номера файлов, sweep это стёртые секретные карточки, их файлы помечены номером карточки. Тем же файлом может пользоваться копия в другой карточке, поэтому сначала
+   смотрим во все записи. Пока замок закрыт, в секретные не заглянуть: тогда зашифрованные файлы ждут, когда его откроют.
+   Убираем только сразу после сверки с Диском (см. cycle): копию могли сделать секунду назад на другом устройстве */
+let sweepDue = false, sweeping = false; const unseen = () => [...docs.values()].some(v => v.e && !v.d);
+async function toss(k, ...ids) { if (ids.length) await setKv(k, [...new Set([...(kv[k] || []), ...ids])]); sweepDue = true; soon(1500); }
+async function sweep() {
+  if (sweeping || vault.busy || !(kv.drop || kv.sweep) || !me || left() <= 0) return; sweeping = true; const used = new Set([...docs.values()].flatMap(v => filesOf(v.d)).map(bare)), owe = new Set(kv.owe || []), blind = unseen(), off = (k, l) => { const r = (kv[k] || []).filter(x => !l.includes(x)); return setKv(k, r.length ? r : null); };
+  try {
+    for (const id of [...(kv.drop || [])]) { const s = id.startsWith('s.'); if (s ? blind : owe.has(id)) continue; if (!used.has(bare(id))) { await g(`${F}/${bare(id)}`, { method: 'DELETE' }).catch(e => { if (e.code !== 'gone') throw e; }); window.caches?.open('blobs').then(c => c.delete(BLOB + id)).catch(() => {}); } await off('drop', [id]); }
+    if (!blind) for (const id of [...(kv.sweep || [])]) { let some = false; for (const f of await list(`appProperties has { key='s' and value='${esc(id)}' } and trashed=false`, 'id')) if (used.has(f.id)) some = true; else await g(`${F}/${f.id}`, { method: 'PATCH', headers: JS, body: '{"trashed":true}' }).catch(e => { if (e.code !== 'gone') throw e; }); if (!some) await off('sweep', [id]); }
+  } catch (e) { if (!['offline', 'key', 'login', 'busy'].includes(e?.code)) console.error('уборка файлов', e?.code || e); } finally { sweeping = false; }
+}
 /* Файл шифруется кусками по 256 КБ, чтобы видео можно было смотреть с любого места. В начале 1024 байта: чем закрыт, вид и размер */
 const CUT = 262144, HEAD = 1024;
 async function lockFile(b, type) {
@@ -219,8 +235,9 @@ async function push2(b, s, name, last1, old) {
 async function rescue() { if (kv.dirs) await Promise.all(Object.values(kv.dirs).map(async id => { if ((await jget(`${F}/${id}?fields=trashed,explicitlyTrashed`)).explicitlyTrashed) await g(`${F}/${id}`, { method: 'PATCH', headers: JS, body: '{"trashed":false}' }); })); }
 let busy = false, again = false, timer = 0, due = 0, synced = false, tries = 0;
 async function cycle() {
-  if (busy) { again = true; return; } if (!me || leaving) return; clearTimeout(timer); due = 0; if (left() <= 0) { say(); renew(); return; } if (left() < 3e5) renew(3e5); busy = true; say();
-  try { if (!synced) await rescue(); await pull(); if (!kv.dirs) await folders(); for (const b of [...dirty]) await push(b); online = true; err = ''; tries = 0; if (unfinished) mend(); if (!synced) { synced = true; for (const s of subs) s([...docs.keys()].slice(0, 1)); for (const f of waiting.splice(0)) f(); room(); } }
+  clearTimeout(timer); due = 0;  /* сбрасываем до проверки: иначе срок, который прошёл во время отправки, не дал бы назначить следующую, и сохранение на Диск остановилось бы */
+  if (busy) { again = true; return; } if (!me || leaving) return; if (left() <= 0) { say(); renew(); return; } if (left() < 3e5) renew(3e5); busy = true; say();
+  try { if (!synced) await rescue(); await pull(); if (!kv.dirs) await folders(); for (const b of [...dirty]) await push(b); online = true; err = ''; tries = 0; if (unfinished) mend(); if ((sweepDue || kv.drop) && !dirty.size) { sweepDue = false; sweep(); } if (!synced) { synced = true; if (kv.sweep) toss('sweep'); for (const s of subs) s([...docs.keys()].slice(0, 1)); for (const f of waiting.splice(0)) f(); room(); } }
   catch (e) { if (e.code === 'gone') { await setKv('dirs', null); await setKv('since', null); shards.clear(); await setKv('shards', null); for (const v of docs.values()) dirty.add(v.b); } tries++; online = e.code !== 'offline'; err = e.code === 'full' ? 'Диск Google заполнен' : e.code === 'login' ? 'Войдите снова' : ['offline', 'key'].includes(e.code) || tries < 3 ? '' : 'Диск не отвечает'; if (!['offline', 'login', 'key', 'gone', 'busy', 'full'].includes(e.code)) console.error(e); }
   busy = false; say(); if (left() <= 0) { renew(); return; } if (again) { again = false; soon(150); } else soon(doc.hidden ? 0 : tries ? Math.min(30000, 1500 * 2 ** tries) : Date.now() - (touched || opened1) < 3e5 ? 4000 : 15000);
 }
@@ -269,7 +286,7 @@ async function upload(b, o = {}) {
 async function done(id, b, type) { if (b instanceof Blob && b.size < 12 * 2 ** 20 && 'caches' in window) try { await (await caches.open('blobs')).put(BLOB + id, new Response(b, { headers: { 'content-type': type, 'content-length': String(b.size) } })); } catch {} return { id }; }
 /* Номер файла на Диске. После переноса копии у зашифрованных файлов номера новые, старый и новый связывает запись alias */
 const bare = id => { id = id.replace(/^s\./, ''); return docs.get('alias/' + id)?.d?.to || id; };
-const assets = { upload, delete: async id => { const k = id; id = bare(id); await g(`${F}/${id}`, { method: 'PATCH', headers: JS, body: '{"trashed":true}' }).catch(e => { if (e.code !== 'gone') throw e; }); window.caches?.open('blobs').then(c => c.delete(BLOB + k)).catch(() => {}); return { deleted: true }; } };
+const assets = { upload, delete: async id => { if (id.startsWith('s.') ? unseen() : kv.owe?.includes(id)) { await toss('drop', id); return { deleted: false }; } const k = id; id = bare(id); await g(`${F}/${id}`, { method: 'PATCH', headers: JS, body: '{"trashed":true}' }).catch(e => { if (e.code !== 'gone') throw e; }); window.caches?.open('blobs').then(c => c.delete(BLOB + k)).catch(() => {}); return { deleted: true }; } };
 const save = (data, name) => { const u = URL.createObjectURL(data), a = doc.createElement('a'); a.href = u; a.download = name; doc.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 6e4); };
 const downloads = { save: async ({ filename, data }) => { save(data instanceof Blob ? data : new Blob([data], { type: 'text/plain;charset=utf-8' }), filename); return { status: 'saved' }; } };
 /* Сам файл скачивается здесь, а очень большой через страницу Диска, чтобы не держать его в памяти */

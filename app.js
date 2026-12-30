@@ -82,6 +82,8 @@ const linesOf = i => i.r || i.t.split('\n').map(l => ({ t: 'p', x: l ? [l] : [] 
 function recount() { counts = new Map(); for (const i of items.values()) if (i.g && !i.d && i.k !== 'ink') counts.set(i.g, (counts.get(i.g) || 0) + 1); }
 /* inVault: доска лежит внутри секретной карточки или сама секретная. rootOf: самая внешняя секретная карточка над ней */
 const rootOf = id => { let r = null; for (let n = 0, i = items.get(id); i && n < 99; n++) { if (i.q) r = i.id; i = i.p && items.get(i.p); } return r; }, inVault = id => !!(vault && id && rootOf(id));
+/* shy: шаг истории, в котором записано что-то из секретной карточки. Такие шаги не сохраняются открытым текстом и забываются, когда замок закрывается */
+const shy = ch => inVault(ch.sp) || ch.some(c => c.a?.q || c.b?.q || inVault((items.get(c.id) || c.a || c.b)?.p));
 const hushed = (path, d) => inVault(path.startsWith('items/') ? d?.p : path.slice(7));
 const blob = id => (site ? '_blob/' : '/_blob/') + encodeURIComponent(id);
 const toWorld = (sx, sy) => ({ x: (sx - W / 2) / cam.z + cam.x, y: (sy - H / 2) / cam.z + cam.y });
@@ -356,13 +358,13 @@ function select(ids) {
 }
 const toggle = id => select(sel.has(id) ? [...sel].filter(x => x !== id) : [...sel, id]);
 function renderCtx() {
-  const ids = [...sel], one = ids.length === 1 ? items.get(ids[0]) : null, g = isGroup(one), a = []; closePop(); doc.body.classList.toggle('has-sel', ids.length > 0); ctx.hidden = !ids.length && !pickMode; if (ctx.hidden) return; if (pickMode) doc.body.classList.add('has-sel');
+  if (clip) tellClip(); const ids = [...sel], one = ids.length === 1 ? items.get(ids[0]) : null, g = isGroup(one), a = []; closePop(); doc.body.classList.toggle('has-sel', ids.length > 0); ctx.hidden = !ids.length && !pickMode; if (ctx.hidden) return; if (pickMode) doc.body.classList.add('has-sel');
   if (one && !g && one.k !== 'ink') a.push(...(one.k === 'memo' ? [['line', 'Писать', () => editText(one.id)], ['name', 'Имя', () => editText(one.id, false, null, true)]] : one.k === 'text' ? [['name', 'Изменить', () => editText(one.id)]] : [['open', /^video\//.test(one.a?.type) ? 'Смотреть' : /^audio\//.test(one.a?.type) ? 'Слушать' : 'Открыть', () => enter(one.id)]]));
-  if (g) a.push(['name', 'Имя', () => rename(one.id)]); if (vault && one?.k === 'note' && !inVault(one.p)) a.push(['lock', 'Секрет', e => one.q ? openLock(e.currentTarget, one.id) : makeSecret(one.id)]);
+  if (g && !pickMode) a.push(['name', 'Имя', () => rename(one.id)]); if (vault && one?.k === 'note' && !inVault(one.p) && !pickMode) a.push(['lock', 'Секрет', e => one.q ? openLock(e.currentTarget, one.id) : makeSecret(one.id)]);
   if (ids.length > 1 && ids.some(i => !isGroup(items.get(i)))) a.push(['group', 'В группу', makeGroup]);
   if (!(one && one.k === 'photo')) a.push(['color', 'Цвет', e => openPop(e.currentTarget, [...sel])]);
   if (ids.length) a.push(['less', 'Меньше', () => scaleSel(.8)], ['more', 'Больше', () => scaleSel(1.25)]);
-  if (!ids.length) a.length = 0; else if (g) a.push(['split', 'Разобрать', () => ungroup(one.id)]); else if (!pickMode) a.push(['copy', 'Копия', duplicate]); if (ids.length) a.push(['bin', 'Удалить', () => remove([...sel])]);
+  if (!ids.length) a.length = 0; else a.push(['copy', 'Копия', copySel]); if (g) a.push(['split', 'Разобрать', () => ungroup(one.id)]); if (ids.length) a.push(['bin', 'Удалить', () => remove([...sel])]);
   if (pickMode) a.push(['done', 'Готово', () => { setPick(false); select([]); }]);
   ctx.replaceChildren(...a.map(([i, t, f]) => { const b = el('button'); b.innerHTML = icon(i); b.append(t); b.onclick = f; return b; })); ctx._w = ctx.offsetWidth;
 }
@@ -517,8 +519,8 @@ function lassoMove() {
 
 /* ---------- Карточки и группы ---------- */
 const newScale = () => cam.z > .28 && cam.z < 3.2 ? 1 : 1 / cam.z;
-function freeSpot(w, h, groups) {
-  const c = toWorld(W / 2, midY()), m = 10 / cam.z, l = stage ? [...allHere(), stage.box] : allHere(), hit = (x, y) => { const a = x - w / 2, b = y - h / 2; return l.some(i => { if (a >= i.x + iw(i) + m || a + w <= i.x - m || b >= i.y + ih(i) + m || b + h <= i.y - m - (i.k === 'group' ? 36 / cam.z : 0)) return false; return groups || i.k !== 'group' || !(a >= i.x + m && b >= i.y + m && a + w <= i.x + i.w - m && b + h <= i.y + i.h - m); }); };
+function freeSpot(w, h, groups, c = toWorld(W / 2, midY()), l = stage ? [...allHere(), stage.box] : allHere(), z = cam.z) {
+  const m = 10 / z, hit = (x, y) => { const a = x - w / 2, b = y - h / 2; return l.some(i => { if (a >= i.x + iw(i) + m || a + w <= i.x - m || b >= i.y + ih(i) + m || b + h <= i.y - m - (i.k === 'group' ? 36 / z : 0)) return false; return groups || i.k !== 'group' || !(a >= i.x + m && b >= i.y + m && a + w <= i.x + i.w - m && b + h <= i.y + i.h - m); }); };
   for (let r = 0; r < 14; r++) for (let k = 0; k < Math.max(1, r * 8); k++) { const a = k / Math.max(1, r * 8) * Math.PI * 2, x = c.x + Math.cos(a) * r * w * .42, y = c.y + Math.sin(a) * r * h * .42; if (!hit(x, y)) return { x, y }; } return c;
 }
 /* Новый предмет ложится на открытую доску, если не сказано другое */
@@ -613,17 +615,6 @@ renameIn.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' || e.key 
 function remove(ids) {
   const all = expand(ids).filter(alive), before = keep(all), t = now(), n = all.filter(i => ids.includes(i) || !items.get(i).o).length; if (!all.length) return; for (const id of all) items.get(id).d = t; commit(before); select([]); hint();
   toast(n === 1 ? 'Удалено, лежит в корзине' : `Удалено: ${n} ${plural(n, 'предмет', 'предмета', 'предметов')}`, 'Вернуть', takeBack());
-}
-/* Копия берёт с собой и всё, что лежит внутри карточки, на любую глубину */
-async function duplicate() {
-  if (vault && vault.state !== 'open') { const l = new Set(expand(sel)); for (let n = -1; n !== l.size;) { n = l.size; for (const i of items.values()) if (i.p && l.has(i.p)) l.add(i.id); } if ([...l].some(i => items.get(i)?.q)) { askOpen(duplicate, 'Нужен пароль'); return; } }
-  const ids = expand(sel).filter(alive), map = new Map(ids.map(i => [i, uid()])), before = new Map(), d = 26 / cam.z, fresh = [];
-  const copy = (o, id, more) => { items.set(id, norm({ ...clone(pack(o)), z: ++topZ, ...more }, id)); before.set(id, null); if (roomy(o)) fresh.push([o.id, id]); };
-  for (const id of ids) { const o = items.get(id); if (!o._up) copy(o, map.get(id), { x: o.x + d, y: o.y + d, g: map.get(o.g) || o.g, o: map.get(o.o) || o.o }); }
-  for (let q = 0; q < fresh.length; q++) { const [a, b] = fresh[q], l = [...items.values()].filter(i => i.p === a && !i.d && !i._up), m = new Map(l.map(i => [i.id, uid()])); for (const i of l) copy(i, m.get(i.id), { p: b, g: m.get(i.g) || null, o: m.get(i.o) || null }); }
-  commit(before); select([...sel].map(i => map.get(i)).filter(i => i && items.has(i)));
-  /* у карточек из прошлых версий, в которые ещё не заходили, текст лежит отдельно */
-  for (const [a, b] of fresh) if (!items.get(a)?.mv) { const x = await sheetOf(a).catch(() => []); if (x.length) { bodies.set(b, clone(x)); write('bodies/' + b, { b: x, u: now() }); } }
 }
 
 /* ---------- Цвет ---------- */
@@ -776,6 +767,76 @@ function paintPens() {
 for (const b of $('#pens .kit').children) b.onclick = () => { pen.tool = b.dataset.tool; pen.last = null; if (pen.tool !== 'wipe') store.set('pen', { tool: pen.tool, c: pen.c, n: pen.n }); paintPens(); };
 board.addEventListener('mousedown', e => { if (pen.on) e.preventDefault(); });
 $('#p-undo').onclick = () => { pen.last = null; undo(); }; $('#p-done').onclick = () => setPen(false); $('#add-pen').onclick = () => setPen(true);
+/* ---------- Копия: рядом или внутрь другой карточки ---------- */
+/* «Копия» запоминает выбранное, и внизу появляется строка с кнопкой «Вставить». Строка остаётся на виду на любой доске, пока копию не положат.
+   Копия ложится на открытую доску, а если выбрана другая карточка, то прямо внутрь неё. Сами предметы остаются на месте: запоминаются только их номера,
+   а содержимое, на любую глубину, берётся в момент вставки.
+   clip: ids что скопировано вместе с группой и рисунками, top что из этого выбирали, mine само скопированное и уже вставленное (в них копия не кладётся),
+         from с какой доски, hush лежало под замком, up строка видна, mark отпечаток текста, который ушёл в буфер устройства */
+let clip = null, clipT = 0; const strip = $('#clip'), many = n => `${n} ${plural(n, 'предмет', 'предмета', 'предметов')}`;
+const markOf = s => { s = s.replace(/\r\n?/g, '\n').trim(); let h = 7; for (let i = 0; i < s.length; i++) h = h * 31 + s.charCodeAt(i) | 0; return s.length + ':' + h; };
+/* Предметы и всё, что внутри них */
+function deep(src) {
+  const kids = new Map(), all = [...src], seen = new Set(src); for (const i of items.values()) if (i.p && !i.d && !i._up) { const l = kids.get(i.p); if (l) l.push(i); else kids.set(i.p, [i]); }
+  for (const i of all) for (const k of kids.get(i.id) || []) if (!seen.has(k)) { seen.add(k); all.push(k); } return all;
+}
+/* Точные копии с новыми номерами. at говорит, что поменять у верхних: место, размер, группу. Сначала всё собирается, потом кладётся, поэтому карточку можно вставить и в неё саму */
+function sprout(src, to, at) {
+  const all = deep(src), top = new Set(src), map = new Map(), used = new Set(), before = new Map(); for (const o of all) { let id; do id = uid(); while (used.has(id) || items.has(id)); used.add(id); map.set(o.id, id); }
+  for (const o of all.sort((a, b) => a.z - b.z)) { const id = map.get(o.id); items.set(id, norm({ ...pack(o), z: ++topZ, u: now(), d: 0, g: map.get(o.g) || null, o: map.get(o.o) || null, p: top.has(o) ? to : map.get(o.p), ...(top.has(o) && at(o, map)) }, id)); before.set(id, null); }
+  /* у карточек из прошлых версий, в которые ещё не заходили, текст лежит отдельно */
+  (async () => { for (const o of all) if (roomy(o) && !o.mv) { const x = await sheetOf(o.id).catch(() => []), id = map.get(o.id); if (x.length && items.has(id)) { bodies.set(id, clone(x)); write('bodies/' + id, { b: x, u: now() }); } } })();
+  return { map, before };
+}
+/* Сразу копия рядом, без вставки: ⌘D */
+function duplicate() {
+  const was = [...sel], src = expand(was).map(i => items.get(i)).filter(i => i && !i.d && !i._up), d = 26 / cam.z; if (!src.length) return; endText();
+  if (vault?.state === 'locked' && deep(src).some(i => i.q)) { askOpen(duplicate, 'Нужен пароль'); return; }
+  const { map, before } = sprout(src, S, (o, m) => ({ x: o.x + d, y: o.y + d, g: m.get(o.g) || o.g, o: m.get(o.o) || o.o })); commit(before); select(was.map(i => map.get(i)).filter(Boolean));
+}
+/* Текстом копия уходит и в буфер устройства: заметку можно вставить в любое другое приложение. Из секретной карточки туда ничего не попадает */
+const spoken = l => { let n = 0; return l.map(b => { const s = plain(b); n = b.t === 'ol' ? n + 1 : 0; return b.t === 'li' ? '• ' + s : b.t === 'ol' ? n + '. ' + s : b.t === 'todo' ? `• [${b.d ? 'x' : ' '}] ${s}` : b.t === 'hr' ? '---' : s; }).join('\n'); };
+const asText = i => i.k === 'memo' ? [i.nm.trim(), spoken(linesOf(i))].filter(Boolean).join('\n\n') || nameOf(i) : i.k === 'text' ? spoken(linesOf(i)) : nameOf(i);
+function copySel() {
+  endText(); const ids = expand(sel).filter(i => alive(i) && !items.get(i)._up), top = [...sel].filter(i => ids.includes(i)); if (!top.length) { if (sel.size) toast('Файл ещё загружается. Скопируйте его, когда загрузка закончится'); return; }
+  const hush = inVault(S), text = hush ? 'Секретная карточка' : top.map(i => asText(items.get(i))).join('\n\n'), me = clip = { ids, top, mine: new Set(ids), from: S, hush, up: true, mark: markOf(text) };
+  try { navigator.clipboard.writeText(text).catch(() => { me.mark = null; }); } catch { me.mark = null; } if (pickMode) { setPick(false); if (!toastUndo) $('#toast').hidden = true; } if (W < 760) select([]); tellClip();
+}
+addEventListener('blur', () => { if (clip && clip.mark === null) clip.mark = ''; });  /* в буфер записать не вышло: тогда ⌘V кладёт копию, только пока мы отсюда не уходили */
+/* Карточка, внутрь которой ляжет копия: выбрана одна, и это не то, что копировали */
+const nest = () => { const i = sel.size === 1 ? items.get([...sel][0]) : null; return clip && roomy(i) && !i._up && !clip.mine.has(i.id) ? i.id : null; };
+const into = i => { const t = nameOf(i); return t === 'Без названия' ? 'карточку без названия' : `«${t}»`; };
+function tellClip() {
+  const l = clip ? clip.top.map(i => items.get(i)).filter(Boolean) : []; if (clip && !l.length && !(clip.hush && vault?.state === 'locked')) clip = null;
+  const on = !!clip?.up && !locked, [name, where] = strip.querySelectorAll('b,small'), inn = nest(); doc.body.classList.toggle('clipped', on); strip.hidden = !on; if (!on) { name.textContent = where.textContent = strip._k = ''; strip.firstElementChild.replaceChildren(); return; }
+  const k = l[0] ? l[0].id + l[0].u : 'замок'; if (strip._k !== k) { strip._k = k; const d = l[0] ? dot(l[0]) : el('div', 'dot t'); if (!l[0]) d.innerHTML = icon('lock'); strip.firstElementChild.replaceWith(d); }
+  name.textContent = l.length === 1 ? nameOf(l[0]) : l.length ? many(l.length) : 'Из секретной карточки'; const at = items.get(inn || S); where.textContent = inn || (S && S !== clip.from) ? (nameOf(at) === 'Без названия' ? 'в эту карточку' : 'в ' + into(at)) : S === clip.from ? 'Выберите карточку' : 'на главную доску';
+}
+$('#clip-in').onclick = () => putClip(); $('#clip-x').onclick = () => { if (clip) clip.up = false; tellClip(); };
+async function putClip(sure) {
+  clearTimeout(clipT); if (!clip || locked || !ready) return; endText(); endRename(true); cancelAct(); saveTitle(); if (pickMode) setPick(false);
+  const me = clip, inn = nest(), to = inn || S, src = me.ids.map(i => items.get(i)).filter(i => i && !i._up);
+  if (vault?.state === 'locked' && (inVault(to) || (me.hush && src.length < me.ids.length) || deep(src).some(i => i.q))) { askOpen(() => putClip(sure), 'Нужен пароль'); return; }
+  if (!src.length) { clip = null; tellClip(); toast('Того, что вы скопировали, больше нет'); return; }
+  if (!sure && !inVault(to) && src.some(i => !i.q && inVault(i.p))) { askBox({ title: 'Вставить без замка?', text: 'Вы копировали под замком, а здесь его нет. Копия будет лежать на Диске без шифра.', button: 'Вставить', fn: () => { closeBox(); putClip(true); } }); return; }
+  if (inn && !items.get(inn).mv) await adopt(inn);
+  /* Размер остаётся прежним, если рядом лежат предметы такого же размера или копию на этом масштабе хорошо видно. Иначе она вышла бы точкой или больше экрана и становится как новая карточка */
+  const b = bounds(src), thing = i => !isGroup(i) && i.k !== 'ink' && i.k !== 'stage', full = src.filter(thing), u = Math.max(...(full.length ? full.map(unit) : src.map(i => isGroup(i) ? i.w / 620 : i.s))), frame = src.some(isGroup), v = inn && camOf(inn), z = inn ? v?.z || 1 / u : cam.z;
+  const t = inn && items.get(inn), l = inn ? [...items.values()].filter(i => i.p === inn && !i.d && !i.f) : allHere(); if (t?.a) l.push({ k: 'stage', x: 0, y: 0, s: 1, ...stageBox(t) }); else if (!inn && stage) l.push(stage.box); const kin = l.some(i => thing(i) && unit(i) < u * 3.1 && unit(i) > u / 3.1);
+  const a = toScreen(b.x, b.y), e = toScreen(b.x + b.w, b.y + b.h), near = !inn && S === me.from && src.some(i => !i.d) && a.x < W && a.y < H && e.x > 0 && e.y > topIn(), k = u * z, f = near || (k > .13 && k < 6) || (kin && (inn || (k > .03 && k < 20))) ? 1 : (z > .28 && z < 3.2 ? 1 : 1 / z) / u;
+  /* Место: рядом с тем, что копировали, если оно на экране, иначе свободное посередине. В неоткрытой карточке там, где на неё смотрели в последний раз */
+  const q = Math.max(z, .3 / (u * f)), hat = frame ? 40 / q : 0, w = b.w * f, h = b.h * f + hat, lb = l.length && bounds(l);
+  const c = near ? freeSpot(w, h, frame, { x: b.x + b.w * 1.5 + 26 * u, y: b.y + b.h / 2 - hat / 2 }, l, q) : !inn ? freeSpot(w, h, frame, undefined, l, q) : !lb ? v || { x: 0, y: 0 } : freeSpot(w, h, true, v || { x: lb.x + lb.w + 40 * u * f + w / 2, y: lb.y + h / 2 }, l, q), x0 = c.x - w / 2, y0 = c.y - h / 2 + hat;
+  const { map, before } = sprout(src, to, (o, m) => { const host = m.get(o.o) || null; return { f: null, g: m.get(o.g) || null, o: host, ...(o.o && !host && { tt: null }), x: x0 + (o.x - b.x) * f, y: y0 + (o.y + (host ? 0 : slip(o)) - b.y) * f, ...(isGroup(o) ? { w: o.w * f, h: o.h * f } : { s: o.s * f }) }; });
+  if (!inn) for (const o of src) { const i = items.get(map.get(o.id)); if (isGroup(i) || i.g || i.o) continue; if (i.k === 'ink') rehome(i); else i.g = homeGroup(i); }
+  commit(before); const made = me.top.map(i => map.get(i)).filter(Boolean); for (const i of made) me.mine.add(i); me.up = false;
+  if (inn) {
+    /* отменить можно на той доске, откуда вставляли. Войдут в карточку, и копия будет перед глазами */
+    hist.at(-1).sp = S; syncDock(); const r = Math.min(1, (W - 40) / (w * z), (H - 240) / (h * z)); if (lb && (r < 1 || !v || Math.abs(c.x - v.x) * z > W / 2 - w * z / 2 || Math.abs(c.y - v.y) * z > H / 2 - 90 - h * z / 2)) keepCam(inn, { x: c.x, y: c.y, z: z * r });
+    tellClip(); toast('Вставлено в ' + into(t), 'Открыть', () => enter(inn, { goto: made })); return;
+  }
+  hint(); select(made); const p1 = toScreen(x0, y0 - hat), p2 = toScreen(x0 + w, y0 - hat + h); if (p1.x < 0 || p1.y < (S ? headH + 8 : 60) || p2.x > W || p2.y > H - foot() + 8) flyTo(camFor({ x: x0, y: y0 - hat, w, h }, cam.z));
+}
 /* ---------- Фото и файлы ---------- */
 const LIMIT = site ? site.limit : 32 * 1024 * 1024;
 const whyNot = site ? { full: 'Диск Google заполнен. Освободите место или расширьте хранилище', login: 'Вход закончился. Войдите снова и добавьте файл ещё раз', store_unavailable: 'Нет связи. Добавьте файл, когда интернет появится' } : { too_large: 'Файл больше 32 МБ, в пробную доску он не поместится', unsupported_type: 'Такой файл пробная доска не принимает. Подойдут фото, видео MP4 и WebM, PDF и текст', quota_or_state: 'Место для файлов в пробной доске закончилось', rate_limited: 'Слишком много файлов сразу, добавьте остальные через минуту' };
@@ -824,21 +885,23 @@ addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); }); add
 /* ---------- Внутри карточки: её название, линия и такая же бесконечная доска ---------- */
 const head = $('#head'), title = $('#h-title'); let headH = 0, titleT = 0, stage = null;
 const cams = new Map(), camsKept = new Map((store.get('cams') || []).filter(c => Array.isArray(c) && Array.isArray(c[1])));  /* где остановились на каждой доске */
-function saveCam() { if (!ready || locked) return; cams.set(S, { ...cam }); if (!S) { store.set('cam', { ...cam }); return; } camsKept.delete(S); camsKept.set(S, [cam.x, cam.y, cam.z]); if (camsKept.size > 200) camsKept.delete(camsKept.keys().next().value); store.set('cams', [...camsKept]); }
+function saveCam() { if (!ready || locked) return; if (S) { keepCam(S, cam); return; } cams.set(S, { ...cam }); store.set('cam', { ...cam }); }
+function keepCam(id, c) { cams.set(id, { ...c }); camsKept.delete(id); camsKept.set(id, [c.x, c.y, c.z]); if (camsKept.size > 200) camsKept.delete(camsKept.keys().next().value); store.set('cams', [...camsKept]); }
 const okCam = c => c && [c.x, c.y, c.z].every(Number.isFinite) && c.z > 0;
+const camOf = id => { const k = camsKept.get(id), c = cams.get(id) || (k && { x: k[0], y: k[1], z: k[2] }); return okCam(c) ? c : null; };
 /* Переход на другую доску: id карточки или null для основной */
 function go(id) {
   if (pen.on) setPen(false); endText(); endRename(true); cancelAct(); stopMotion(); closePop(); closeSlash(); P.clear(); if (pickMode) setPick(false); select([]); saveTitle(); saveCam(); doc.activeElement?.blur?.();
   for (const n of nodes.values()) n.remove(); nodes.clear(); for (const g of gnodes.values()) { g.f.remove(); g.t.remove(); } gnodes.clear(); stage?.off(); stage = null; note = '';
-  S = id; const it = id && items.get(id), k = camsKept.get(id); doc.body.classList.toggle('inside', !!id); head.hidden = !id;
+  S = id; const it = id && items.get(id), c = camOf(id); doc.body.classList.toggle('inside', !!id); head.hidden = !id;
   if (it) { title.value = it.t; fitTitle(); if (it.a) setStage(it); }
-  const c = cams.get(id) || (k && { x: k[0], y: k[1], z: k[2] }); if (okCam(c)) Object.assign(cam, c, { z: clamp(c.z, ZMIN, ZMAX) }); else first0(); rebase(); hint(); syncDock(); showState(); touch();
+  if (c) Object.assign(cam, c, { z: clamp(c.z, ZMIN, ZMAX) }); else first0(); rebase(); hint(); syncDock(); showState(); if (clip) tellClip(); touch();
 }
 /* Войти в карточку. Доска вырастает из неё, а при выходе уменьшается обратно */
 function enter(id, o = {}) {
   const it = items.get(id); if (!roomy(it) || it._up || !reach(it)) return; if (it.q && vault?.state !== 'open') { if (!o.flat) askOpen(() => enter(id, o), nameOf(it)); return; } const r = !o.flat && nodes.get(id)?.getBoundingClientRect(), seen = cams.has(id) || camsKept.has(id); go(id); if (!o.flat && !o.goto) stage?.n.querySelector('video,audio')?.play().catch(() => {});  /* видео и звук запускаются сразу */
   if (r) grow([{ transform: `translate(${r.left}px,${r.top}px) scale(${r.width / W},${r.height / H})`, opacity: .15 }, { transform: 'none', opacity: 1 }]);
-  adopt(id).then(moved => { if (S !== id) return; if (moved && !seen) { first0(); rebase(); } hint(); touch(); if (o.goto && here(items.get(o.goto) || {})) { const i = items.get(o.goto); select([i.id]); flyTo(viewOf(i), 0); } });
+  adopt(id).then(moved => { if (S !== id) return; if (moved && !seen) { first0(); rebase(); } hint(); touch(); if (o.goto) { const l = [].concat(o.goto).map(g => items.get(g)).filter(i => i && here(i)); if (l.length) { select(l.map(i => i.id)); flyTo(l.length === 1 ? viewOf(l[0]) : camFor(bounds(l), 1 / Math.max(...l.map(unit))), 0); } } });
 }
 /* Куда смотреть, чтобы увидеть предмет. Длинная заметка показывается с начала и читаемым размером */
 function viewOf(i) {
@@ -858,11 +921,13 @@ function first0() {
 }
 /* Название карточки. Сохраняется само */
 function fitTitle() { title.style.fontSize = ''; const f = parseFloat(getComputedStyle(title).fontSize), k = title.clientWidth * .98 / (longest(title.value) * f); if (k < 1) title.style.fontSize = Math.max(17, f * k).toFixed(1) + 'px'; title.style.height = 'auto'; title.style.height = Math.min(title.scrollHeight, H * .3) + 'px'; const h = head.offsetHeight; if (h !== headH) { headH = h; touch(); } }
-function saveTitle() { clearTimeout(titleT); const it = S && items.get(S); if (!it || head.hidden) return; const t = title.value.replace(/\s*\n\s*/g, ' ').trim(); if (t !== it.t) { it.t = t; queueItem(S); } }
+function saveTitle() { clearTimeout(titleT); const it = S && items.get(S); if (!it || head.hidden) return; const t = title.value.replace(/\s*\n\s*/g, ' ').trim(); if (t !== it.t) { it.t = t; queueItem(S); if (clip) tellClip(); } }
 title.addEventListener('input', () => { fitTitle(); clearTimeout(titleT); titleT = setTimeout(saveTitle, 420); }); title.addEventListener('blur', saveTitle); title.addEventListener('focus', () => { endText(); select([]); });
 title.addEventListener('keydown', e => { if ((e.key === 'Enter' && !e.isComposing) || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); title.blur(); board.focus({ preventScroll: true }); } });
 $('#h-back').onclick = leave; $('#h-set').onclick = e => { endText(); select([]); openPop(e.currentTarget, [S], true); };
 
+/* Сколько места файл занимает на своей доске, пока она закрыта. Сколько в документе страниц, тогда ещё неизвестно, поэтому с большим запасом */
+function stageBox({ k, a }) { const r = a.w && a.h ? a.h / a.w : 0, vid = a.type.startsWith('video/'), pdf = a.type === 'application/pdf', w = k === 'photo' ? (r > 1.3 ? 640 : 900) : vid ? (r > 1.3 ? 560 : 900) : pdf ? 760 : 620; return { w, h: k === 'photo' ? w * (r || .66) : vid ? w * (r || .5625) : pdf ? 1e5 : 250 }; }
 /* Снимок, видео или документ лежит на своей доске в самом начале, вокруг него можно писать и класть карточки */
 function setStage(it) {
   const a = it.a, n = el('div', 'stage'), box = { k: 'stage', x: 0, y: 0, w: 900, h: 600, s: 1 }, me = stage = { n, box, off() { n.remove(); this.io?.disconnect(); this.doc?.destroy?.(); n.querySelector('video')?.pause(); } }, r = a.w && a.h ? a.h / a.w : 0;
@@ -1144,11 +1209,11 @@ async function lockNow() { if ([...items.values()].some(i => i._up && inVault(i.
 if (vault) {
   /* Замок закрывается: сохранить набранное, выйти из карточки и забыть всё, что было внутри */
   vault.onlock = async () => {
-    await settled(); let to = S; while (to && inVault(to)) to = items.get(to)?.p || null; const was = to !== S; if (was) go(to); closePop(); closeBox(); $('#find').hidden = $('#bin').hidden = true; $('#q').value = ''; $('#found').replaceChildren();
+    await settled(); let to = S; while (to && inVault(to)) to = items.get(to)?.p || null; const was = to !== S; if (was) go(to); closePop(); closeBox(); $('#toast').hidden = true; $('#toast').replaceChildren(); $('#find').hidden = $('#bin').hidden = true; $('#q').value = ''; $('#found').replaceChildren();
     for (const i of items.values()) if (i._src && inVault(i.p)) { URL.revokeObjectURL(i._src); delete i._src; }
-    for (const l of [hist, future]) for (let i = l.length; i--;) if (l[i].sp && inVault(l[i].sp)) l.splice(i, 1); for (const id of [...bodies.keys()]) if (inVault(id)) bodies.delete(id); await settled(); syncDock(); if (was) toast('Секретная карточка закрылась');
+    for (const l of [hist, future]) for (let i = l.length; i--;) if (shy(l[i])) l.splice(i, 1); for (const id of [...bodies.keys()]) if (inVault(id)) bodies.delete(id); await settled(); syncDock(); if (was) toast('Секретная карточка закрылась');
   };
-  vault.onchange = () => { for (const i of items.values()) if (i.q) repaint(i.id); }; let told = 0;
+  vault.onchange = () => { for (const i of items.values()) if (i.q) repaint(i.id); if (clip) tellClip(); }; let told = 0;
   vault.onwork = n => { if (n) toast(`Перекладываю файлы: осталось ${n}`); else if (told) toast('Файлы готовы'); told = n; };
 }
 
@@ -1218,7 +1283,9 @@ doc.addEventListener('keydown', e => {
   if (M && !m && !typing && menuKey(e)) return;
   if (e.key === 'Escape') { if (T) endText(true); else if (M) closeSlash(); else if (!pop.hidden) closePop(); else if (risen()) rise(false); else if (!$('#find').hidden) closePanel($('#find')); else if (!$('#bin').hidden) closePanel($('#bin')); else if (act) { cancelAct(); touch(); } else if (pen.on) setPen(false); else if (pickMode) setPick(false); else if (sel.size) select([]); else if (S) leave(); return; }
   if (typing || locked || !$('#find').hidden || !$('#bin').hidden) return;
-  if (c === 'Space') { if (e.target.nodeName !== 'BUTTON') { e.preventDefault(); space = true; } } else if (m && c === 'KeyZ') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (m && c === 'KeyY') { e.preventDefault(); redo(); } else if (m && c === 'KeyA') { e.preventDefault(); select(allHere().map(i => i.id)); } else if (m && c === 'KeyD') { e.preventDefault(); if (sel.size) duplicate(); } else if (m && c === 'KeyF') { e.preventDefault(); $('#b-find').click(); }
+  if (c === 'Space') { if (e.target.nodeName !== 'BUTTON') { e.preventDefault(); space = true; } } else if (m && c === 'KeyZ') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (m && c === 'KeyY') { e.preventDefault(); redo(); } else if (m && c === 'KeyA') { e.preventDefault(); select(allHere().map(i => i.id)); } else if (m && c === 'KeyD') { e.preventDefault(); if (sel.size) duplicate(); } else if (m && c === 'KeyC' && !e.shiftKey && !e.altKey) { if (sel.size && !String(getSelection())) { e.preventDefault(); copySel(); } }
+  else if (m && c === 'KeyV' && !e.shiftKey && !e.altKey) { if (clip && !e.repeat) { clearTimeout(clipT); clipT = setTimeout(putClip, 220); } }  /* браузер сам скажет, что лежит в буфере, см. paste ниже. Промолчит, значит, кладём копию */
+  else if (m && c === 'KeyF') { e.preventDefault(); $('#b-find').click(); }
   else if (!m && (e.key === '/' || e.key === '\\')) { e.preventDefault(); const p = mouse && mouse.y > topIn() ? mouse : { x: W / 2, y: midY() }; select([]); openSlash('add', null, null, '', { left: p.x, right: p.x, top: p.y, bottom: p.y }); M.at = toWorld(p.x, p.y); }
   else if (!m && (c === 'Delete' || c === 'Backspace')) { if (sel.size) { e.preventDefault(); remove([...sel]); } } else if (!m && c === 'Enter' && e.target.nodeName !== 'BUTTON') { const id = e.target.dataset?.id || one; if (id) { e.preventDefault(); openAny(id); } } else if (!m && c === 'KeyN') { e.preventDefault(); newCard(); } else if (!m && c === 'KeyT') { e.preventDefault(); newText(); } else if (!m && c === 'KeyG') { e.preventDefault(); makeGroup(); } else if (!m && c === 'KeyM') { e.preventDefault(); newMemo(); } else if (!m && c === 'KeyP') { e.preventDefault(); setPen(!pen.on); }
   else if (['Equal', 'NumpadAdd'].includes(c)) { e.preventDefault(); zoomBy(1.4); } else if (['Minus', 'NumpadSubtract'].includes(c)) { e.preventDefault(); zoomBy(1 / 1.4); } else if (c === 'Digit0' || c === 'Numpad0') { e.preventDefault(); fitAll(600); }
@@ -1227,7 +1294,9 @@ doc.addEventListener('keydown', e => {
 world.addEventListener('focusin', e => { const id = e.target.dataset?.id; if (byKey && id && !T) { select([id]); show(items.get(id)); } });
 /* Вставка на доску: фото и файлы ложатся как есть, длинный текст становится заметкой, а короткая строка карточкой или, внутри карточки, надписью */
 doc.addEventListener('paste', e => {
-  if (locked || /^(INPUT|TEXTAREA)$/.test(e.target.nodeName) || e.target.isContentEditable || !$('#find').hidden || !$('#bin').hidden) return; const fs = e.clipboardData.files; if (fs.length) { e.preventDefault(); addFiles(fs); return; } const s = e.clipboardData.getData('text/plain').trim(); if (!s) return; e.preventDefault(); const b = parseText(s), k = newScale(), before = new Map(); let it;
+  if (locked || /^(INPUT|TEXTAREA)$/.test(e.target.nodeName) || e.target.isContentEditable || !$('#find').hidden || !$('#bin').hidden) return; const fs = e.clipboardData.files, s0 = e.clipboardData.getData('text/plain'); clearTimeout(clipT);
+  if (clip && !fs.length && (clip.mark === null || !s0.trim() || markOf(s0) === clip.mark)) { e.preventDefault(); putClip(); return; }  /* скопировали предмет доски. Если после него в другом приложении скопировали что-то ещё, вставится оно */
+  if (fs.length) { e.preventDefault(); addFiles(fs); return; } const s = s0.trim(); if (!s) return; e.preventDefault(); const b = parseText(s), k = newScale(), before = new Map(); let it;
   const short = b.length === 1 && s.length < 90;
   if (!short) { const t = isHead(b[0]) ? plain(b.shift()) : '', c = freeSpot(420 * k, 300 * k), l = memoWith(b, { x: c.x - 210 * k, y: c.y - 150 * k, s: k, nm: t }); for (const i of l) before.set(i.id, null); commit(before); hint(); select([l[0].id]); flyTo(viewOf(l[0]), 500); return; }
   if (S) { const c = freeSpot(480 * k, 160 * k), l = sheets(b, S, c.x - 230 * k, c.y - 60 * k, k); for (const i of l) before.set(i.id, null); commit(before); it = l[0]; }
@@ -1246,6 +1315,7 @@ async function boot(d) {
     /* страница обновилась сама: возвращаемся туда же, где были. draft остался от прошлой версии, где в карточке был один лист текста */
     if (d?.draft?.id && alive(d.draft.id)) { const it = items.get(d.draft.id); if (Array.isArray(d.draft.b)) bodies.set(it.id, d.draft.b); if (typeof d.draft.t === 'string' && d.draft.t !== it.t) { it.t = d.draft.t; queueItem(it.id); } }
     if (site && Array.isArray(d?.steps)) { d.steps.forEach((l, i) => (i ? future : hist).push(...l.map(([sp, c]) => Object.assign(c, { sp })))); syncDock(); }
+    if (Array.isArray(d?.clip?.ids)) { clip = { ...d.clip, mine: new Set(d.clip.mine) }; tellClip(); }
     if (d?.open && alive(d.open)) { if (okCam(d.inner)) cams.set(d.open, d.inner); enter(d.open, { flat: true }); }
   };
   use('assets')?.then(a => { assets = a; }); use('downloads')?.then(s => { saver = s; }); db = await use('db'); const user = await use('user'); if (user && !(await user.isOwner()) && (await user.can('data.write')) !== null) { locked = true; ready = true; doc.body.classList.add('locked'); for (const s of ['#plus', '#dock', '#tools', '#zoom']) $(s).hidden = true; hint(); $('#state').textContent = ''; return; }
@@ -1254,12 +1324,12 @@ async function boot(d) {
     for (const c of s.docChanges()) { const id = c.doc.id, raw = c.type === 'removed' ? null : c.doc.data(); if (held(id)) { late.set(id, raw); continue; } late.delete(id); if (raw) take(id, raw); else dropLocal(id); }
     if (first && (!s.metadata.fromCache || s.size)) { clearTimeout(slow); first = false; open(); }
     if (!s.metadata.fromCache) { const p = store.get('pending'); if (p) { store.set('pending', null); for (const [k, v] of p) if (v) replay(k, v); } }
-    recount(); if (S && !reach(items.get(S))) { go(null); toast('Эту карточку удалили на другом устройстве'); } for (const id of [...sel]) if (!alive(id)) { select([...sel].filter(alive)); break; } if (ready) hint(); touch();
+    recount(); if (S && !reach(items.get(S))) { go(null); toast('Эту карточку удалили на другом устройстве'); } for (const id of [...sel]) if (!alive(id)) { select([...sel].filter(alive)); break; } if (clip) tellClip(); if (ready) hint(); touch();
   }, () => { clearTimeout(slow); if (first) { $('#hint-load').textContent = 'Доска не загрузилась. Обновите страницу.'; } else { offline = true; showState(); } });
 }
 if (doc.fonts?.load) { Promise.all(['Я', 'A'].map(t => doc.fonts.load(FACE, t))).catch(() => {}).then(() => { faced = true; refit(); }); doc.fonts.addEventListener?.('loadingdone', () => { if (faced) refit(); }); }
 const start = d => boot(d).catch(() => { $('#hint-load').textContent = 'Доска не загрузилась. Обновите страницу.'; });
 /* Сайт раз в час обновляет себя сам, чтобы взять новый ключ к Диску. «Отменить» после этого должно работать как раньше */
-const stepsOut = () => [hist, future].map(l => l.filter(c => !inVault(c.sp)).slice(-60).map(c => [c.sp, JSON.parse(JSON.stringify(c, (k, v) => k[0] === '_' ? undefined : v))]));
-const hot = window.claude?.hot; hot?.snapshot?.(() => { saveTitle(); saveText(); return { cam: { ...(S ? cams.get(null) || cam : cam) }, open: S, inner: S ? { ...cam } : null, ...(site && { steps: stepsOut() }) }; }); if (hot?.ready) hot.ready(start); else start(hot?.data);
+const stepsOut = () => [hist, future].map(l => l.filter(c => !shy(c)).slice(-60).map(c => [c.sp, JSON.parse(JSON.stringify(c, (k, v) => k[0] === '_' ? undefined : v))]));
+const hot = window.claude?.hot; hot?.snapshot?.(() => { saveTitle(); saveText(); return { cam: { ...(S ? cams.get(null) || cam : cam) }, open: S, inner: S ? { ...cam } : null, ...(clip && { clip: { ...clip, mine: [...clip.mine] } }), ...(site && { steps: stepsOut() }) }; }); if (hot?.ready) hot.ready(start); else start(hot?.data);
 })();

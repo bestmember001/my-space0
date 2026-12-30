@@ -214,6 +214,7 @@ button,input,textarea{font:inherit;color:inherit}button{border:0;background:none
 <div id="tools"><button class="sq" id="b-find" title="Найти карточку" aria-label="Найти карточку"><svg class="i"><use href="#i-find"/></svg></button><button class="sq" id="b-bin" title="Корзина" aria-label="Корзина"><svg class="i"><use href="#i-bin"/></svg></button></div>
 <div id="zoom" role="group" aria-label="Масштаб"><button id="z-in" title="Приблизить" aria-label="Приблизить"><svg class="i"><use href="#i-plus"/></svg></button><button id="z-val" title="Вернуть 100%">100%</button><button id="z-out" title="Отдалить" aria-label="Отдалить"><svg class="i"><use href="#i-minus"/></svg></button><button id="z-fit" title="Показать всю доску" aria-label="Показать всю доску"><svg class="i"><use href="#i-fit"/></svg></button></div>
 <button id="back" hidden><svg class="i"><use href="#i-up"/></svg>К карточкам</button>
+<section id="clip" aria-label="Скопировано" hidden><div class="dot"></div><div class="say" aria-live="polite"><b></b><small></small></div><button id="clip-in">Вставить</button><button id="clip-x" title="Убрать" aria-label="Убрать"><svg class="i"><use href="#i-close"/></svg></button></section>
 <button id="plus" title="Добавить" aria-label="Добавить" aria-expanded="false" aria-controls="dock"><svg class="i"><use href="#i-plus"/></svg></button>
 <nav id="dock" aria-label="Добавить на доску">
 <button id="add" class="main"><svg class="i"><use href="#i-card"/></svg>Карточка</button>
@@ -250,7 +251,7 @@ button,input,textarea{font:inherit;color:inherit}button{border:0;background:none
 #q::-webkit-search-cancel-button{display:none}#q{flex:1;-webkit-appearance:none;appearance:none;border:0;background:none;height:44px;font-size:18px;outline:0}
 .rows{overflow-y:auto;padding:0 8px 10px}.rows>p{margin:6px 10px 14px;color:var(--soft)}
 .r{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:8px 10px;border-radius:12px;min-height:56px}button.r:hover,button.r:focus-visible{background:var(--well)}
-.r .dot{width:40px;height:32px;border-radius:7px;background:var(--bg);flex:none;overflow:hidden}.r .dot.n{background:var(--card);box-shadow:inset 0 0 0 1px var(--edge)}.r .dot.m{background:linear-gradient(var(--bg) 38%,var(--card) 38%);box-shadow:inset 0 0 0 1px var(--edge)}.r .dot.t .i{width:22px;height:22px}.r .dot.t{background:var(--well);display:grid;place-items:center;font-weight:700;font-size:18px}.r .dot svg,.r .dot img{width:100%;height:100%;object-fit:cover;display:block}.r div{flex:1;overflow:hidden}.r b,.r small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.r small{font-size:14px;color:var(--soft)}
+:is(.r,#clip) .dot{width:40px;height:32px;border-radius:7px;background:var(--bg);flex:none;overflow:hidden}:is(.r,#clip) .dot.n{background:var(--card);box-shadow:inset 0 0 0 1px var(--edge)}:is(.r,#clip) .dot.m{background:linear-gradient(var(--bg) 38%,var(--card) 38%);box-shadow:inset 0 0 0 1px var(--edge)}:is(.r,#clip) .dot.t .i{width:22px;height:22px}:is(.r,#clip) .dot.t{background:var(--well);display:grid;place-items:center;font-weight:700;font-size:18px}:is(.r,#clip) .dot svg,:is(.r,#clip) .dot img{width:100%;height:100%;object-fit:cover;display:block}.r div{flex:1;overflow:hidden}.r b,.r small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.r small{font-size:14px;color:var(--soft)}
 .r .act{height:40px;padding:0 13px;border-radius:11px;background:var(--well);font-size:14px;font-weight:600;flex:none}.r .act.x{padding:0;width:40px;display:grid;place-items:center}
 #bin .foot{padding:10px 18px 16px;border-top:1px solid var(--edge)}
 #drop{position:fixed;inset:12px;z-index:50;border:4px dashed var(--pen);border-radius:24px;display:grid;place-items:center;font-size:26px;font-weight:700;background:color-mix(in srgb,var(--paper) 82%,transparent);pointer-events:none}
@@ -264,6 +265,13 @@ body:is(.drawing,.picking) #plus{display:none}#toast{transition:bottom .2s}body.
 @media (max-width:759px){body:is(.typing,.has-sel) #plus{display:none}}
 @media (min-width:760px){#dock{transform:translateY(14px) scale(.97)}body.risen #dock{transform:none}}
 @media (max-width:559px){#zoom{bottom:calc(100px + env(safe-area-inset-bottom,0px))}body #toast{bottom:calc(98px + env(safe-area-inset-bottom,0px))}body.drawing #toast{bottom:calc(138px + env(safe-area-inset-bottom,0px))}body.risen #toast{bottom:calc(208px + env(safe-area-inset-bottom,0px))}}
+/* ---------- скопированное ждёт, пока его вставят: на компьютере рядом с плюсом, на телефоне над нижним рядом ---------- */
+#clip{position:fixed;z-index:6;left:calc(50% + 41px);bottom:calc(16px + env(safe-area-inset-bottom,0px));height:58px;max-width:min(440px,calc(50vw - 55px));display:flex;align-items:center;gap:11px;padding:0 4px 0 9px;border-radius:19px;background:var(--sheet);box-shadow:0 0 0 1px var(--edge),0 14px 30px -14px var(--shade);user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;animation:clip .2s cubic-bezier(.2,.8,.25,1)}#clip[hidden]{display:none}
+@keyframes clip{from{opacity:0;transform:translateY(14px)}}@media (prefers-reduced-motion:reduce){#clip{animation:none}}
+#toast button{flex:none}#clip .dot{width:44px;height:38px;border-radius:9px}#clip .say{flex:1;min-width:0;padding-right:5px}#clip :is(b,small){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}#clip b{font-size:15px;font-weight:600}#clip small{font-size:13px;color:var(--soft)}
+#clip-in{flex:none;height:44px;padding:0 17px;border-radius:13px;background:var(--bar);color:var(--bar-ink);font-size:15px;font-weight:600}#clip-x{flex:none;width:38px;height:46px;margin-left:-7px;display:grid;place-items:center;border-radius:12px;color:var(--soft)}#clip-x .i{width:20px;height:20px}
+@media (hover:hover){#clip-x:hover{background:var(--well);color:var(--ink)}}body:is(.typing,.drawing,.picking) #clip{display:none}
+@media (max-width:759px){#clip{left:8px;right:8px;max-width:none;bottom:calc(91px + env(safe-area-inset-bottom,0px))}body.risen #clip{display:none}body.clipped:not(.typing,.drawing,.picking,.risen) #zoom{bottom:calc(161px + env(safe-area-inset-bottom,0px))}body.clipped:not(.typing,.drawing,.picking,.risen) #toast{bottom:calc(161px + env(safe-area-inset-bottom,0px))}}
 /* ---------- слова в названиях не рвутся по буквам ---------- */
 .card:not(.photo) h3{overflow-wrap:normal;word-break:normal;hyphens:manual;-webkit-hyphens:manual}.card.cut h3{overflow-wrap:anywhere}
 .card.memo:not(.far) h3,.card.file:not(.solid):not(.far) h3{font-size:var(--fs)}
@@ -286,7 +294,7 @@ body.gated>:not(#gate){visibility:hidden}
 <input type="file" id="in-board" multiple hidden>
 <input type="file" id="in-img" hidden accept="image/png,image/jpeg,image/webp,image/gif">
 <main id="gate" hidden><div><i aria-hidden="true"></i><h1></h1><p></p><a class="btn" href="./"></a></div></main>
-<script src="cloud.js?v=74bfb47165ed"></script>
-<script src="app.js?v=74bfb47165ed"></script>
+<script src="cloud.js?v=027e96182bdd"></script>
+<script src="app.js?v=027e96182bdd"></script>
 </body>
 </html>
