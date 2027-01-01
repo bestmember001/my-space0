@@ -39,9 +39,77 @@ const HUES = Object.keys(PAL);
 /* Цвет надписи: на белой бумаге и на ночной */
 const INKS = { cobalt: ['#2342c4', '#9dbcff'], tomato: ['#c9342a', '#ffb7a2'], sun: ['#b86408', '#ffd873'], grass: ['#147a55', '#aae5bd'], rose: ['#c93a6e', '#ffc4d8'], sky: ['#1f6fb0', '#a9dcfa'], plum: ['#65358f', '#d3b7ee'], slate: ['#1a1e3a', '#f1f3ff'] };
 
+/* ---------- Любой цвет ---------- */
+/* Цвет хранится словом из PAL или записью вида #2f57e6. Оттенки считаются в OKLCH: L светлота, C сочность, H тон. Там одинаковые шаги и на глаз одинаковые */
+const isHex = c => typeof c === 'string' && /^#[0-9a-f]{6}$/.test(c), isHue = c => Object.hasOwn(PAL, c) || isHex(c);
+const lin = v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, gam = v => v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055;
+const rgb = h => [1, 3, 5].map(i => lin(parseInt(h.slice(i, i + 2), 16))), lum = h => { const [r, g, b] = rgb(h); return .2126 * r + .7152 * g + .0722 * b; }, contrast = (a, b) => { const x = lum(a) + .05, y = lum(b) + .05; return x > y ? x / y : y / x; };
+const clear = (h, a) => `rgba(${[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(',')},${a})`;  /* тот же цвет, но просвечивает */
+function toLch(h) {
+  const [r, g, b] = rgb(h), l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b), m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b), s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b), A = 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, B = .0259040371 * l + .7827717662 * m - .808675766 * s;
+  return { L: .2104542553 * l + .793617785 * m - .0040720468 * s, C: Math.hypot(A, B), H: (Math.atan2(B, A) * 180 / Math.PI + 360) % 360 };
+}
+/* Если такого сочного цвета экран не умеет, берём чуть спокойнее */
+function ofLch(L, C, H) {
+  L = clamp(L, 0, 1); const u = Math.cos(H * Math.PI / 180), v = Math.sin(H * Math.PI / 180);
+  for (;; C -= .003) {
+    const A = Math.max(0, C) * u, B = Math.max(0, C) * v, l = (L + .3963377774 * A + .2158037573 * B) ** 3, m = (L - .1055613458 * A - .0638541728 * B) ** 3, s = (L - .0894841775 * A - 1.291485548 * B) ** 3, o = [4.0767416621 * l - 3.3077115913 * m + .2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s, -.0041960863 * l - .7034186147 * m + 1.707614701 * s];
+    if (C <= 0 || o.every(x => x > -.001 && x < 1.001)) return '#' + o.map(x => Math.round(gam(clamp(x, 0, 1)) * 255).toString(16).padStart(2, '0')).join('');
+  }
+}
+/* На тёмном буквы белые, на светлом тёмные. ground: на фоне такого цвета доска становится ночной */
+const ground = bg => contrast('#ffffff', bg) >= 4, kept1 = new Map(), memo1 = (k, f) => { let v = kept1.get(k); if (v === undefined) { if (kept1.size > 3000) kept1.clear(); kept1.set(k, v = f()); } return v; };
+/* Тот же цвет, но настолько светлее или темнее, чтобы его было видно на каждом из фонов */
+const legible = (c, on, min, up = ground([].concat(on)[0])) => memo1(c + on + min + up, () => { const l = [].concat(on), ok = x => l.every(b => contrast(x, b) >= min); if (ok(c)) return c; let { L, C, H } = toLch(c), x = c; while (up ? L < .995 : L > .02) { L += up ? .015 : -.015; x = ofLch(L, C, H); if (ok(x)) return x; } return up ? '#ffffff' : '#000000'; });
+/* Карточка любого цвета: bg сам цвет, on буквы на нём */
+const pal = c => PAL[c] || memo1('pal' + c, () => { const { C, H } = toLch(c); return { n: 'Свой цвет', bg: c, on: contrast('#ffffff', c) >= 3.2 ? '#fff' : legible(ofLch(.24, Math.min(.07, C * .5), H), c, 7, false) }; });
+/* Надпись: цвет на белой бумаге и на ночной. Цвет, который подобрал сам владелец, почти не меняется: только если совсем не виден */
+const clean = c => INKS[c] ? 4.5 : 2.5, inkPair = c => INKS[c] || memo1('ink' + c, () => [legible(c, '#ffffff', 2.5), legible(c, '#14214f', 2.5)]);
+/* tx: как она выглядит сейчас. Строки заметки лежат на её листе (sheet), надписи прямо на фоне доски */
+const tx = (c, sheet) => skin ? legible(inkPair(c)[skin.dark ? 1 : 0], sheet ? skin.vars['--card'] : skin.bg, clean(c), skin.dark) : `light-dark(${inkPair(c)})`, txNow = c => skin ? tx(c) : inkPair(c)[ink.dark ? 1 : 0];
+
+/* ---------- Цвет фона ---------- */
+/* У основной доски он лежит в записи space/main, у доски внутри карточки в самой карточке (bg). Если своего нет, фон такой же, как снаружи. Нет нигде: обычная бумага, светлая или ночная, как на устройстве */
+/* worn: во что страница одета сейчас. При загрузке это цвет, который поставила early.js, доска его ещё не знает */
+const wall = { bg: null, u: 0 }; let skin = null, worn = doc.documentElement.style.cssText ? '?' : null;
+const bgOf = id => { for (let n = 0, i = id && items.get(id); i && n < 99; n++) { if (i.bg) return i.bg; i = i.p && items.get(i.p); } return wall.bg; };
+/* Под один цвет подбирается всё остальное: листы, буквы, клетка, кнопки. На ярком фоне листы темнее его, на тёмном чуть светлее, на светлом белые */
+function mkSkin(bg) {
+  const { L, C, H } = toLch(bg), dark = ground(bg), h = C < .012 ? 270 : H, v = {};
+  if (dark) {
+    const hot = L > .4, sl = hot ? L - .17 : L + .035, c = k => Math.min(C * k, .2), sheet = ofLch(sl, c(hot ? .85 : 1.05), h), card = ofLch(hot ? L - .13 : L + .085, c(hot ? .9 : 1.15), h), well = ofLch(sl + .07, c(1.05), h), all = [bg, sheet, card, well], white = legible(ofLch(.975, c(.1), h), bg, 4.5, true);
+    Object.assign(v, { ink: white, soft: legible(ofLch(.84, Math.min(.05, c(.45)), h), all, 4.5, true), card, sheet, well, edge: 'rgba(255,255,255,.17)', grid: `rgba(255,255,255,${hot ? .2 : .13})`, pen: legible(ofLch(.84, C < .012 ? .07 : .09, h), all, 4.5, true), margin: legible('#ff7a8b', [bg, sheet, card], 4.2, true), bar: white, 'bar-ink': ofLch(.27, Math.min(.1, c(1) + .01), h), 'bar-on': ofLch(.89, Math.min(.05, c(.4)), h), shade: 'rgba(0,0,0,.5)' });
+  } else {
+    const ink = ofLch(.235, Math.min(.055, .008 + C * .35), h), well = ofLch(.955, Math.min(.022, .004 + C * .2), h), all = [bg, '#ffffff', well];
+    Object.assign(v, { ink, soft: legible(ofLch(.48, Math.min(.05, .012 + C * .3), h), all, 4.6, false), card: '#ffffff', sheet: '#ffffff', well, edge: clear(ink, .16), grid: L > .97 && C < .012 ? 'rgba(66,98,214,.27)' : clear(ofLch(L - .32, Math.min(.16, .03 + C), h), .3), pen: legible('#2a42d6', all, 4.5, false), margin: legible('#e8475d', [bg, '#ffffff'], 4.2, false), bar: ink, 'bar-ink': '#ffffff', 'bar-on': ofLch(.4, Math.min(.07, .01 + C * .4), h), shade: clear(ink, .3) });
+  }
+  return { bg, dark, vars: { 'color-scheme': dark ? 'dark' : 'light', '--paper': bg, ...Object.fromEntries(Object.entries(v).map(([k, x]) => ['--' + k, x])) } };
+}
+const skins = new Map(), skinOf = bg => { let s = skins.get(bg); if (!s) { if (skins.size > 400) skins.clear(); skins.set(bg, s = mkSkin(bg)); } return s; };
+/* Одеть страницу в цвет открытой доски. Пока водят по палитре, сюда приходит пробный цвет */
+function dress(bg = bgOf(S)) {
+  bg ||= null; if (worn === bg) return; worn = bg; skin = bg ? skinOf(bg) : null; doc.documentElement.style.cssText = cssOf(bg);
+  readInk(); retint(); for (const m of doc.querySelectorAll('meta[name=theme-color]')) { m.dataset.own ||= m.content; m.content = bg || m.dataset.own; } touch();
+}
+/* Цвет букв подстраивается под то, на чём они лежат */
+function tintText(n, it) { const sheet = it.k === 'memo'; if (!sheet) n.style.setProperty('--tx', tx(it.c)); for (const b of n.querySelectorAll('[data-c]')) b.style.color = tx(b.dataset.c, sheet); }
+function retint() { for (const [id, n] of nodes) { const it = items.get(id); if (words(it)) tintText(n, it); else if (it) n.classList.toggle('same', lostIn(it)); } for (const n of gnodes.values()) n.sig = ''; if (pen.on) paintPens(); }
+/* Карточка или группа почти такого же цвета, как фон: её край обводится заметнее */
+const paperNow = () => skin?.bg || (ink.dark ? '#14214f' : '#ffffff');
+const lostIn = it => !!(isGroup(it) || (isCard(it) && it.v >= 0 && !it.ci)) && memo1('same' + it.c + paperNow(), () => { const [a, b] = [pal(it.c).bg, paperNow()].map(toLch), x = c => c.C * Math.cos(c.H * Math.PI / 180), y = c => c.C * Math.sin(c.H * Math.PI / 180); return Math.hypot(a.L - b.L, x(a) - x(b), y(a) - y(b)) < .085; });
+/* Страница запоминает, в чём была, чтобы в следующий раз не мигать прежним цветом: см. early.js */
+const cssOf = bg => bg ? Object.entries(skinOf(bg).vars).map(([k, v]) => `${k}:${v}`).join(';') : '';
+let skinKept = null; const keepSkin = () => { const k = wall.bg + '|' + bgOf(S); if (k === skinKept) return; skinKept = k; store.set('skin', cssOf(wall.bg) || null); try { sessionStorage.setItem('doska-skin', JSON.stringify(cssOf(bgOf(S)))); } catch {} };
+function saveWall(bg) { wall.bg = bg; wall.u = now(); write('space/main', { bg, u: wall.u }); }
+/* Новый цвет открытой доски. Отменяется, как любое действие */
+function setBg(bg) {
+  if (S) { const it = items.get(S), b = keep([S]); if (it.bg === bg) { dress(); return; } it.bg = bg; commit(b, S); }
+  else { if (wall.bg === bg) { dress(); return; } dropUndoToast(); hist.push(Object.assign([{ id: '~', b: { bg: wall.bg }, a: { bg } }], { sp: null })); for (let i = future.length; i--;) if (future[i].sp === null) future.splice(i, 1); saveWall(bg); }
+  syncDock(); dress(); keepSkin();
+}
 /* ---------- Состояние ---------- */
 const CW = 260, CH = 290, TINY = 34, HUGE = 3e4, TEXT = 30, DOC = .6, ZMIN = 1e-15, ZMAX = 1e12;
-const KEYS = ['k', 'x', 'y', 'w', 'h', 's', 'z', 't', 'c', 'v', 'g', 'pv', 'n', 'a', 'ci', 'd', 'aw', 'b', 'r', 'p', 'f', 'mv', 'nm', 'l', 'lw', 'hl', 'o', 'tt', 'q'];
+const KEYS = ['k', 'x', 'y', 'w', 'h', 's', 'z', 't', 'c', 'v', 'g', 'pv', 'n', 'a', 'ci', 'd', 'aw', 'b', 'r', 'p', 'f', 'mv', 'nm', 'l', 'lw', 'hl', 'o', 'tt', 'q', 'bg'];
 const items = new Map(), nodes = new Map(), gnodes = new Map(), sel = new Set(), bodies = new Map(), late = new Map();
 const cam = { x: 0, y: 0, z: 1 }, O = { x: 0, y: 0 };
 let S = null;  /* на какой мы доске: null основная, иначе id карточки, внутри которой мы находимся */
@@ -54,7 +122,7 @@ const KINDS = ['note', 'memo', 'text', 'ink', 'group', 'photo', 'file'], LEAST =
 const norm = (d, id) => { const k = d.k === 'text' && d.m ? 'memo' : KINDS.includes(d.k) ? d.k : 'note', word = k === 'text' || k === 'memo'; return {
   id, k, x: num(d.x, 0), y: num(d.y, 0),
   w: clamp(num(d.w, CW), LEAST[k] || 20, 1e18), h: clamp(num(d.h, CH), LEAST[k] || 20, 1e18), s: clamp(num(d.s, 1), 1e-15, 1e15), z: num(d.z, 0), t: String(d.t ?? ''),
-  c: PAL[d.c] ? d.c : 'cobalt', v: Number.isInteger(d.v) ? d.v : 0, g: d.g || null, pv: Array.isArray(d.pv) ? d.pv : [], n: Array.isArray(d.n) ? d.n : null,
+  c: isHue(d.c) ? d.c : 'cobalt', bg: ['note', 'photo', 'file'].includes(k) && isHex(d.bg) ? d.bg : null, /* bg: цвет фона доски внутри карточки */ v: Number.isInteger(d.v) ? d.v : 0, g: d.g || null, pv: Array.isArray(d.pv) ? d.pv : [], n: Array.isArray(d.n) ? d.n : null,
   a: d.a && d.a.id ? d.a : null, ci: typeof d.ci === 'string' ? d.ci : null, u: num(d.u, 0), d: num(d.d, 0),
   q: k === 'note' && d.q ? 1 : null,  /* секретная карточка */
   aw: k === 'text' ? (d.aw === 0 ? 0 : 1) : null, b: k === 'text' ? (d.b === 0 ? 0 : 1) : null,  /* надпись: ширина по тексту или заданная, жирная или обычная */
@@ -84,7 +152,7 @@ function recount() { counts = new Map(); for (const i of items.values()) if (i.g
 const rootOf = id => { let r = null; for (let n = 0, i = items.get(id); i && n < 99; n++) { if (i.q) r = i.id; i = i.p && items.get(i.p); } return r; }, inVault = id => !!(vault && id && rootOf(id));
 /* shy: шаг истории, в котором записано что-то из секретной карточки. Такие шаги не сохраняются открытым текстом и забываются, когда замок закрывается */
 const shy = ch => inVault(ch.sp) || ch.some(c => c.a?.q || c.b?.q || inVault((items.get(c.id) || c.a || c.b)?.p));
-const hushed = (path, d) => inVault(path.startsWith('items/') ? d?.p : path.slice(7));
+const hushed = (path, d) => path.startsWith('items/') ? inVault(d?.p) : path.startsWith('bodies/') && inVault(path.slice(7));
 const blob = id => (site ? '_blob/' : '/_blob/') + encodeURIComponent(id);
 const toWorld = (sx, sy) => ({ x: (sx - W / 2) / cam.z + cam.x, y: (sy - H / 2) / cam.z + cam.y });
 const toScreen = (x, y) => ({ x: (x - cam.x) * cam.z + W / 2, y: (y - cam.y) * cam.z + H / 2 });
@@ -122,7 +190,7 @@ addEventListener('pagehide', flushLocal); doc.addEventListener('visibilitychange
 /* Она общая, но у каждого шага записано, на какой доске он сделан (sp): отмена трогает только ту, что открыта */
 const hist = [], future = [];
 const keep = ids => new Map([...ids].map(id => [id, items.has(id) ? { ...items.get(id) } : null]));
-function commit(before) {
+function commit(before, sp) {
   dropUndoToast(); const ch = [];
   for (const [id, b] of before) {
     const a = items.get(id); if (!a) { if (b) { ch.push({ id, b: { ...b }, a: null }); write('items/' + id, null); } continue; }  /* стёрли совсем, как ластиком */
@@ -131,19 +199,19 @@ function commit(before) {
     if (Object.keys(ka).length) { ch.push({ id, b: kb, a: ka }); queueItem(id); }
   }
   if (ch.length) {
-    const on = c => (items.get(c.id) || c.b).p, p = on(ch[0]); ch.sp = ch.every(c => on(c) === p) ? p : S; hist.push(ch); if (hist.length > 400) hist.shift(); for (let i = future.length; i--;) if (future[i].sp === ch.sp) future.splice(i, 1);
+    const on = c => (items.get(c.id) || c.b).p, p = on(ch[0]); ch.sp = sp !== undefined ? sp : ch.every(c => on(c) === p) ? p : S; hist.push(ch); if (hist.length > 400) hist.shift(); for (let i = future.length; i--;) if (future[i].sp === ch.sp) future.splice(i, 1);
   }
   recount(); syncDock(); settleLate(); touch();
 }
 function travel(from, to, key, at = from.findLastIndex(c => c.sp === S)) {
   if (at < 0) return; const [ch] = from.splice(at, 1); to.push(ch); dropUndoToast();
   for (const c of ch) {
-    const v = c[key], it = items.get(c.id);
+    const v = c[key], it = items.get(c.id); if (c.id === '~') { saveWall(v.bg); continue; }  /* цвет фона основной доски */
     if (v === null) { dropLocal(c.id); write('items/' + c.id, null); continue; }
     if (it) Object.assign(it, v); else if (v.k) items.set(c.id, { ...v }); else continue;
     queueItem(c.id); repaint(c.id);
   }
-  recount(); select([...sel].filter(alive)); syncDock(); hint(); touch();
+  recount(); select([...sel].filter(alive)); syncDock(); dress(); keepSkin(); hint(); touch();
 }
 const undo = () => { endText(); travel(hist, future, 'b'); }, redo = () => { endText(); travel(future, hist, 'a'); };
 /* «Вернуть» во всплывающей строке отменяет именно то действие, о котором она говорит, даже если мы уже ушли на другую доску */
@@ -219,15 +287,15 @@ function drawGrid() {
   c.globalAlpha = 1;
   grid._c = c;
 }
-const tone = it => isCard(it) && it.v >= 0 ? PAL[it.c].bg : ink.card;  /* цвет карточки на холсте, когда она совсем мелкая или огромная */
+const tone = it => isCard(it) && it.v >= 0 ? pal(it.c).bg : ink.card;  /* цвет карточки на холсте, когда она совсем мелкая или огромная */
 function cull() {
   const a = toWorld(-W * .35, -H * .35), b = toWorld(W * 1.35, H * 1.35), seen = new Set(), c = grid._c, z = cam.z, fresh = [];
   for (const it of items.values()) {
     if (it.d || it.p !== S || it.f || it.k === 'group' || it.k === 'ink') continue; const w = iw(it), h = ih(it);
     if (T?.id === it.id) { seen.add(it.id); continue; } if (it.x > b.x || it.y > b.y || it.x + w < a.x || it.y + h < a.y) continue;
-    if (it.k === 'text') { const f = TEXT * it.s * z; if (f > 5e3) continue; if (f < 3.2) { const s = toScreen(it.x, it.y); c.globalAlpha = .55; c.fillStyle = INKS[it.c][ink.dark ? 1 : 0]; if (h * z < 22) c.fillRect(s.x, s.y + h * z * .25, Math.max(5, w * z), Math.max(1.5, h * z * .5)); else { c.globalAlpha = .28; for (let y = 2; y < h * z - 2; y += 5) c.fillRect(s.x, s.y + y, w * z * (.62 + .38 * Math.abs(Math.sin(y * 7.3))), 1.6); } c.globalAlpha = 1; continue; } }
-    if (it.k !== 'text' && w * z > HUGE) { const s = toScreen(it.x, it.y), X = v => clamp(v, -9, W + 9), Y = v => clamp(v, -9, H + 9), l = X(s.x), t = Y(s.y), wide = X(s.x + w * z) - l; c.fillStyle = tone(it); c.fillRect(l, t, wide, Y(s.y + h * z) - t); if (!isCard(it)) { c.fillStyle = PAL[it.c].bg; c.fillRect(l, t, wide, Y(s.y + (it.k === 'memo' ? 44 * it.s : h * .44) * z) - t); } continue; }
-    if (it.k !== 'text' && w * z < TINY) { const s = toScreen(it.x, it.y), a = Math.max(5, w * z), b = Math.max(5, h * z), plain = isCard(it) && it.v < 0; c.fillStyle = isCard(it) ? tone(it) : PAL[it.c].bg; c.fillRect(s.x, s.y, a, b); if (plain) { c.strokeStyle = ink.dark ? 'rgba(190,205,255,.4)' : 'rgba(26,30,58,.32)'; c.lineWidth = 1; c.strokeRect(s.x + .5, s.y + .5, a - 1, b - 1); } if (it.k === 'memo' && b > 7) { c.fillStyle = ink.card; c.fillRect(s.x, s.y + 2, a, b - 2); } continue; }
+    if (it.k === 'text') { const f = TEXT * it.s * z; if (f > 5e3) continue; if (f < 3.2) { const s = toScreen(it.x, it.y); c.globalAlpha = .55; c.fillStyle = txNow(it.c); if (h * z < 22) c.fillRect(s.x, s.y + h * z * .25, Math.max(5, w * z), Math.max(1.5, h * z * .5)); else { c.globalAlpha = .28; for (let y = 2; y < h * z - 2; y += 5) c.fillRect(s.x, s.y + y, w * z * (.62 + .38 * Math.abs(Math.sin(y * 7.3))), 1.6); } c.globalAlpha = 1; continue; } }
+    if (it.k !== 'text' && w * z > HUGE) { const s = toScreen(it.x, it.y), X = v => clamp(v, -9, W + 9), Y = v => clamp(v, -9, H + 9), l = X(s.x), t = Y(s.y), wide = X(s.x + w * z) - l; c.fillStyle = tone(it); c.fillRect(l, t, wide, Y(s.y + h * z) - t); if (!isCard(it)) { c.fillStyle = pal(it.c).bg; c.fillRect(l, t, wide, Y(s.y + (it.k === 'memo' ? 44 * it.s : h * .44) * z) - t); } continue; }
+    if (it.k !== 'text' && w * z < TINY) { const s = toScreen(it.x, it.y), a = Math.max(5, w * z), b = Math.max(5, h * z), plain = (isCard(it) && it.v < 0) || lostIn(it); c.fillStyle = isCard(it) ? tone(it) : pal(it.c).bg; c.fillRect(s.x, s.y, a, b); if (plain) { c.strokeStyle = ink.dark ? 'rgba(190,205,255,.4)' : 'rgba(26,30,58,.32)'; c.lineWidth = 1; c.strokeRect(s.x + .5, s.y + .5, a - 1, b - 1); } if (it.k === 'memo' && b > 7) { c.fillStyle = ink.card; c.fillRect(s.x, s.y + 2, a, b - 2); } continue; }
     seen.add(it.id); let n = nodes.get(it.id); if (!n) { n = mount(it); if (words(it)) fresh.push([it, n]); } const far = it.k !== 'text' && it.s * z < .5; if (far !== n._far) { n._far = far; n.classList.toggle('far', far); }
   }
   for (const [id, n] of nodes) if (!seen.has(id)) { n.remove(); nodes.delete(id); }
@@ -284,15 +352,15 @@ function refit() { ruler = el('canvas').getContext('2d'); wordWs.clear(); if (S)
 function paint(n, it) {
   const mine = T?.id === it.id && n.contains(T.x);  /* эту сейчас правят, содержимое не трогаем */
   if (it.k === 'text') {
-    n.className = `card text${it.aw ? '' : ' fix'}${it.b ? '' : ' thin'}${sel.has(it.id) ? ' on' : ''}${mine ? ' edit' : ''}`; n.style.setProperty('--w', it.w + 'px'); n.style.setProperty('--tx', `light-dark(${INKS[it.c]})`); n.style.zIndex = it.z; n.setAttribute('aria-label', 'Текст: ' + it.t.slice(0, 200));
-    if (!mine) { const x = el('div', 'tx'); x.append(...linesOf(it).map(mkBlock)); n.replaceChildren(x); } return;
+    n.className = `card text${it.aw ? '' : ' fix'}${it.b ? '' : ' thin'}${sel.has(it.id) ? ' on' : ''}${mine ? ' edit' : ''}`; n.style.setProperty('--w', it.w + 'px'); n.style.zIndex = it.z; n.setAttribute('aria-label', 'Текст: ' + it.t.slice(0, 200));
+    if (!mine) { const x = el('div', 'tx'); x.append(...linesOf(it).map(mkBlock)); n.replaceChildren(x); } tintText(n, it); return;
   }
   if (it.k === 'memo') {
-    n.className = `card memo${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}${mine ? ' busy' : ''}`; for (const [k, v] of [['--w', it.w + 'px'], ['--h', it.h + 'px'], ['--bg', PAL[it.c].bg], ['--on', PAL[it.c].on]]) n.style.setProperty(k, v); n.style.zIndex = it.z; n.setAttribute('aria-label', 'Заметка: ' + (it.nm || it.t.slice(0, 80)));
-    if (!mine) { const x = el('div', it.t || it.r ? 'tx' : 'tx none'); x.append(...linesOf(it).map(mkBlock)); const bar = el('div', 'bar'); bar.append(el('b')); n.replaceChildren(nameInto(el('h3', it.nm ? '' : 'no'), it.nm || 'Без названия'), x, bar); fitName(n, it, it.nm || 'Без названия'); } return;
+    n.className = `card memo${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}${mine ? ' busy' : ''}`; for (const [k, v] of [['--w', it.w + 'px'], ['--h', it.h + 'px'], ['--bg', pal(it.c).bg], ['--on', pal(it.c).on]]) n.style.setProperty(k, v); n.style.zIndex = it.z; n.setAttribute('aria-label', 'Заметка: ' + (it.nm || it.t.slice(0, 80)));
+    if (!mine) { const x = el('div', it.t || it.r ? 'tx' : 'tx none'); x.append(...linesOf(it).map(mkBlock)); const bar = el('div', 'bar'); bar.append(el('b')); n.replaceChildren(nameInto(el('h3', it.nm ? '' : 'no'), it.nm || 'Без названия'), x, bar); fitName(n, it, it.nm || 'Без названия'); } tintText(n, it); return;
   }
-  if (mine) return; const p = PAL[it.c], flat = isCard(it), pic = !flat || it.ci, name = label(it), kd = it.k === 'photo' ? '' : kindName(it.a);
-  n.className = `card ${it.k}${flat ? ' solid' : ''}${flat && it.v < 0 ? ' plain' : ''}${pic ? ' pic' : ''}${name ? '' : ' bare'}${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}`;
+  if (mine) return; const p = pal(it.c), flat = isCard(it), pic = !flat || it.ci, name = label(it), kd = it.k === 'photo' ? '' : kindName(it.a);
+  n.className = `card ${it.k}${flat ? ' solid' : ''}${flat && it.v < 0 ? ' plain' : ''}${pic ? ' pic' : ''}${name ? '' : ' bare'}${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}${lostIn(it) ? ' same' : ''}`;
   n.style.setProperty('--w', it.w + 'px'); n.style.setProperty('--h', it.h + 'px'); n.style.setProperty('--bg', p.bg); n.style.setProperty('--on', p.on); fitName(n, it, name || 'Без названия'); n.style.zIndex = it.z;
   n.setAttribute('aria-label', name || (it.k === 'photo' ? 'Фото' : 'Карточка без названия')); const txt = el('div', 'txt'); txt.append(nameInto(el('h3', name ? '' : 'no'), name || 'Без названия')); n.replaceChildren(txt);
   if (pic) { const cov = el('div', 'cover'); coverInto(cov, it); n.prepend(cov); } if (kd) (flat ? n : n.firstChild).append(el('span', 'kind', kd)); if (it.q) { const l = el('span', 'lock'); l.innerHTML = icon(vault?.state === 'open' ? 'unlock' : 'lock'); n.append(l); } if (it._up) n.append(el('div', 'wait', it._pc ? `Загружаю, ${it._pc}%` : 'Загружаю'));
@@ -304,7 +372,7 @@ function drawGroups() {
     seen.add(g.id); let n = gnodes.get(g.id);
     if (!n) { n = { f: el('div', 'frame'), t: el('div', 'tab') }; n.f.dataset.id = n.t.dataset.id = g.id; n.b = el('b'); n.c = el('span'); n.t.append(n.b, n.c); frames.append(n.f); tabs.append(n.t); gnodes.set(g.id, n); }
     const sig = g.t + '|' + g.c + '|' + (counts.get(g.id) || 0) + '|' + g.z;
-    if (n.sig !== sig) { n.sig = sig; const p = PAL[g.c]; for (const q of [n.f, n.t]) { q.style.setProperty('--bg', p.bg); q.style.setProperty('--on', p.on); q.style.zIndex = g.z; } n.b.textContent = g.t || 'Группа'; n.c.textContent = counts.get(g.id) || ''; }
+    if (n.sig !== sig) { n.sig = sig; const p = pal(g.c); for (const q of [n.f, n.t]) { q.style.setProperty('--bg', p.bg); q.style.setProperty('--on', p.on); q.style.zIndex = g.z; q.classList.toggle('same', lostIn(g)); } n.b.textContent = g.t || 'Группа'; n.c.textContent = counts.get(g.id) || ''; }
     const x1 = whole(Math.max(s.x, -80)), y1 = whole(Math.max(s.y, -80)), x2 = whole(Math.min(s.x + w, W + 80)), y2 = whole(Math.min(s.y + h, H + 80)), r = clamp(Math.min(w, h) * .06, 3, 18);
     n.f.style.cssText += `;transform:translate(${x1}px,${y1}px);width:${x2 - x1}px;height:${y2 - y1}px;border-radius:0 ${r}px ${r}px ${r}px`; n.f.classList.toggle('hot', act?.hot === g.id);
     const show = w > 34 && s.y > -40 && s.y < H + 74 && s.x < W + 40 && s.x > -4e3; n.t.style.display = show ? '' : 'none'; if (show) { const sm = w < 300; n.t.classList.toggle('sm', sm); n.t.style.transform = `translate(${whole(s.x)}px,${whole(s.y) - (sm ? 26 : 34)}px)`; n.t.style.maxWidth = Math.max(w, 86) + 'px'; }
@@ -346,7 +414,8 @@ function drawBar() {
   const it = T?.txt && items.get(T.id), b = $('#tbar'); b.hidden = !it; if (!it) return; const s = toScreen(it.x, it.y), h = ih(it) * cam.z, up = s.y - 66, lo = topIn() + 8;
   b.style.transform = `translate(${whole(clamp(s.x - 6, 8, Math.max(8, W - b.offsetWidth - 8)))}px,${whole(up > lo ? up : h < H * .4 ? s.y + h + 14 : lo)}px)`;
 }
-function readInk() { const s = getComputedStyle(grid); ink = { grid: s.color, card: s.caretColor, dark: !/255, 255, 255/.test(s.caretColor) }; touch(); }
+/* Что сейчас за бумага: цвет клетки, листов и ночь ли на доске */
+function readInk() { const s = getComputedStyle(grid), was = ink.dark; ink = { grid: s.color, card: s.caretColor, dark: !/255, 255, 255/.test(s.caretColor) }; dyes.clear(); if (was !== ink.dark) { doc.documentElement.classList.toggle('night', ink.dark); if (was !== undefined) retint(); } touch(); }
 function measure() { const was = H; W = board.clientWidth; H = board.clientHeight; dpr = Math.min(3, devicePixelRatio || 1); for (const c of [grid, inkC]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); } if (S) fitTitle(); if (T && was !== H) keepText(); touch(); }
 new ResizeObserver(measure).observe(board); new MutationObserver(readInk).observe(doc.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', readInk); board.addEventListener('scroll', () => { board.scrollLeft = board.scrollTop = 0; });
@@ -566,7 +635,7 @@ function editText(id, fresh, at, name) {
 }
 const blank = () => T.x.classList.toggle('blank', !T.x.textContent.replace(/[\n\u200b]/g, '') && (!T.txt || (B.children.length < 2 && (B.firstElementChild?.dataset.t || 'p') === 'p')));
 /* После каждой правки: размер, место на экране, сохранение */
-function onType() { const it = T && items.get(T.id); if (!it) return; blank(); if (!T.txt) fitName(T.n, it, T.x.textContent || 'Название'); if (words(it)) sizeText(it, T.n); keepText(); touch(); clearTimeout(T.t); T.t = setTimeout(saveText, inVault(it.p) ? 150 : 500); if (T.txt) { clearTimeout(T.ht); T.ht = setTimeout(remember, 300); } }
+function onType() { const it = T && items.get(T.id); if (!it) return; blank(); if (T.txt) tintText(T.n, it); if (!T.txt) fitName(T.n, it, T.x.textContent || 'Название'); if (words(it)) sizeText(it, T.n); keepText(); touch(); clearTimeout(T.t); T.t = setTimeout(saveText, inVault(it.p) ? 150 : 500); if (T.txt) { clearTimeout(T.ht); T.ht = setTimeout(remember, 300); } }
 /* Что набрано: t простой текст, r строки с оформлением, если оно есть */
 function typed() {
   if (!T.txt) return { t: T.x.textContent.replace(/[\s\u00a0]+/g, ' ').trim().slice(0, 300) };
@@ -590,7 +659,7 @@ function keepText() {
 }
 window.visualViewport?.addEventListener('resize', () => { if (T) { keepText(); touch(); } if (M) placeSlash(); });
 function endText(pick) {
-  if (!T) return; const { id, txt, key, before, x, n, m, mw } = T, v = typed(), it = items.get(id), memo = it?.k === 'memo'; clearTimeout(T.t); clearTimeout(T.ht); x.oninput = x.onblur = x.onfocus = x.onpaste = null; if (it && txt && !memo) { if (it.aw && n.offsetWidth >= mw - 1) it.aw = 0; sizeText(it, n); if (!it.aw && n.offsetWidth >= mw - 1) it.w = Math.min(it.w, mw); }
+  if (!T) return; if (T.hold && popShut) closePop(); const { id, txt, key, before, x, n, m, mw } = T, v = typed(), it = items.get(id), memo = it?.k === 'memo'; clearTimeout(T.t); clearTimeout(T.ht); x.oninput = x.onblur = x.onfocus = x.onpaste = null; if (it && txt && !memo) { if (it.aw && n.offsetWidth >= mw - 1) it.aw = 0; sizeText(it, n); if (!it.aw && n.offsetWidth >= mw - 1) it.w = Math.min(it.w, mw); }
   T = B = null; closeSlash(); doc.body.classList.remove('typing'); x.removeAttribute('contenteditable'); m.classList.remove('edit'); x.classList.remove('blank'); if (doc.activeElement === x) x.blur(); getSelection()?.removeAllRanges(); left = { id, t: performance.now() }; if (!it) return;
   if (!txt) { it[key] = v.t; repaint(id); if (memo) sizeText(it, n); commit(before); }
   else if (v.none && !memo) { const was = before.get(id); if (was) { it.t = was.t; it.r = was.r; it.d = now(); commit(before); toast('Пустая надпись убрана', 'Вернуть', takeBack()); } else { dropLocal(id); write('items/' + id, null); recount(); } hint(); touch(); return; }
@@ -617,37 +686,102 @@ function remove(ids) {
   toast(n === 1 ? 'Удалено, лежит в корзине' : `Удалено: ${n} ${plural(n, 'предмет', 'предмета', 'предметов')}`, 'Вернуть', takeBack());
 }
 
-/* ---------- Цвет ---------- */
-let popFor = null;
-function openPop(btn, ids, gear) {
-  if (popFor === btn) { closePop(); return; } popFor = btn; const list = ids.map(i => items.get(i)).filter(Boolean), one = list[0], flat = list.filter(isCard);
-  const apply = fn => { const before = keep(ids); for (const i of list) { fn(i); repaint(i.id); if (i.k === 'text') sizeText(i); } commit(before); fill(); };
-  const fill = () => {
-    pop.replaceChildren(); const a = el('div', 'sw'); if (!gear || one.k !== 'photo') pop.append(el('p', '', gear ? 'Цвет карточки' : 'Цвет'), a);
-    const pick = (bg, name, on, fn) => { const b = el('button', bg ? '' : 'none'); if (bg) b.style.setProperty('--bg', bg); b.title = name; b.setAttribute('aria-label', name); b.setAttribute('aria-pressed', on); b.onclick = () => apply(fn); a.append(b); };
-    for (const c of HUES) pick(PAL[c].bg, PAL[c].n, list.every(i => i.c === c && !(isCard(i) && i.v < 0)), i => { i.c = c; if (isCard(i)) i.v = 0; }); if (flat.length === list.length) pick('', 'Без цвета', flat.every(i => i.v < 0), i => { i.v = -1; });
-    if (list.every(i => i.k === 'text')) { const w = el('div', 'row'); for (const [t, v] of [['Обычный', 0], ['Жирный', 1]]) { const b = el('button', '', t); b.setAttribute('aria-pressed', list.every(i => i.b === v)); b.onclick = () => apply(i => { i.b = v; }); w.append(b); } pop.append(w); }
-    if (flat.length) {
-      const r = el('div', 'row'), f = el('button', '', 'Своё фото'); r.append(f); f.onclick = () => pickImage(async file => { toast('Загружаю фото'); const u = await uploadImage(file); if (u) { apply(i => { if (isCard(i)) i.ci = u.p || u.id; }); toast('Фото на карточке'); } });
-      if (flat.some(i => i.ci)) { const n = el('button', '', 'Убрать фото'); n.onclick = () => apply(i => { if (isCard(i)) i.ci = null; }); r.append(n); } pop.append(r);
-    }
-    if (gear) { const g = el('div', 'gear'), add = (ic, t, fn) => { const b = el('button'); b.innerHTML = icon(ic); b.append(t); b.onclick = fn; g.append(b); }; if (saver) add('save', 'Скачать', () => { closePop(); saveAs(); }); lockItems(one.id, (ic, t, fn) => add(ic, t, () => { closePop(); fn(); })); add('bin', 'Удалить карточку', () => { const id = S; leave(); remove([id]); }); pop.append(g); }
-  };
-  fill(); pop.hidden = false; const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight; pop.style.left = clamp(r.left + r.width / 2 - w / 2, 10, innerWidth - w - 10) + 'px'; pop.style.top = (r.bottom + 10 + h < innerHeight ? r.bottom + 10 : Math.max(10, r.top - h - 12)) + 'px';
+/* ---------- Палитра ---------- */
+/* Верхний ряд от белого к чёрному, ниже двенадцать тонов: от почти белых через самые сочные к ночным. У каждого тона своя светлота, при которой он сочнее всего: у жёлтого высокая, у синего низкая */
+const VIVID = [['Красный', .615, .225, 22], ['Оранжевый', .68, .19, 42], ['Янтарный', .765, .165, 64], ['Жёлтый', .865, .17, 92], ['Лаймовый', .79, .185, 122], ['Зелёный', .69, .175, 150], ['Бирюзовый', .73, .122, 180], ['Голубой', .74, .13, 218], ['Лазурный', .65, .165, 249], ['Синий', .535, .215, 267], ['Фиолетовый', .56, .215, 300], ['Розовый', .66, .21, 352]];
+const TINTS = [[1, 'почти белый'], [.78, 'бледный'], [.54, 'светлый'], [.27, 'мягкий'], [0, ''], [-.19, 'глубокий'], [-.4, 'густой'], [-.61, 'тёмный'], [-.81, 'ночной'], [-1, 'почти чёрный']]; let CHART = null;
+function makeChart() {
+  const mix = (a, b, k) => a + (b - a) * k, lean = (h, t) => { const d = (95 - h + 540) % 360 - 180; return h + Math.sign(d) * Math.min(Math.abs(d), 20) * t; };  /* к свету тон чуть теплеет, к темноте холодеет, как у красок */
+  const out = Array.from({ length: 12 }, (_, i) => [ofLch(1 - i * .0775 - (i ? .01 : 0), 0, 0), i ? i > 10 ? 'Чёрный' : `Серый ${i}` : 'Белый']);
+  for (const [k, t] of TINTS) for (const [n, L, C, h] of VIVID) out.push([k > 0 ? ofLch(mix(L, .972, k), .02 + (C - .02) * (1 - k) ** .9, lean(h, k * .35)) : ofLch(mix(L, .225, -k), C * mix(.97, .27, -k), lean(h, k * .3)), t ? `${n}, ${t}` : n]); return out;
 }
-function closePop() { if (!pop.hidden) pop.hidden = true; popFor = null; }
-doc.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && !popFor?.contains(e.target)) closePop(); }, true);
+/* По палитре можно вести пальцем или мышью: live меняет цвет сразу, done записывает, когда отпустили */
+function chart(live, done) {
+  CHART ||= makeChart(); const box = el('div', 'chart'); let pid = null, was = null; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Палитра');
+  for (const [c, name] of CHART) { const b = el('button'); b.type = 'button'; b.style.background = b.dataset.c = c; b.title = name; b.setAttribute('aria-label', name); box.append(b); }
+  const hit = e => { const r = box.getBoundingClientRect(), n = box.children.length / 12; return box.children[clamp(Math.floor((e.clientY - r.top) / r.height * n), 0, n - 1) * 12 + clamp(Math.floor((e.clientX - r.left) / r.width * 12), 0, 11)]; }, go = b => { if (b !== was) { was = b; live(b.dataset.c); } };
+  box.onpointerdown = e => { if (e.button) return; try { box.setPointerCapture(e.pointerId); } catch {} pid = e.pointerId; was = null; go(hit(e)); }; box.onpointermove = e => { if (pid === e.pointerId) go(hit(e)); }; box.onpointerup = box.onpointercancel = e => { if (pid === e.pointerId) { pid = null; done(); } };
+  box.onclick = e => { if (!e.detail && e.target.dataset.c) { was = null; go(e.target); done(); } };  /* с клавиатуры: стрелками ходят, пробелом выбирают */
+  box.onkeydown = e => { const l = [...box.children], i = l.indexOf(e.target), d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -12, ArrowDown: 12 }[e.key]; if (!d || i < 0) return; e.preventDefault(); e.stopPropagation(); l[i + d]?.focus(); };
+  box.mark = c => { let on = null; for (const b of box.children) { const p = b.dataset.c === c; b.setAttribute('aria-pressed', p); b.tabIndex = -1; if (p) on = b; } (on || box.children[48]).tabIndex = 0; }; return box;
+}
+/* Цвета, которые владелец подобрал сам и уже использует: их удобно брать ещё раз */
+function ownHues() { const known = new Set(CHART.map(r => r[0])), l = new Map(), add = (c, u) => { if (isHex(c) && !known.has(c)) l.set(c, Math.max(l.get(c) || 0, u)); }; add(wall.bg, wall.u); for (const i of items.values()) { add(i.c, i.u); add(i.bg, i.u); } return [...l].sort((a, b) => b[1] - a[1]).slice(0, 12).map(r => r[0]); }
+/* Ряд основных цветов, палитра, свои цвета и кнопка «Любой цвет». now() говорит, что выбрано: слово, #цвет, '' без цвета, null если по-разному. extra: что ещё поставить рядом с «Любой цвет» */
+function huePick({ quick, none, now, live, done, shown, extra = [] }) {
+  const marks = [], show = () => { const c = now(); for (const [b, v] of marks) b.setAttribute('aria-pressed', v === c); ch.mark(c); any.firstChild.style.setProperty('--own', isHex(c) && !CHART.some(r => r[0] === c) ? c : 'transparent'); shown?.(); }, tap = c => { live(c); done(); show(); }, out = [];
+  const sw = (to, c, name) => { const b = el('button', c ? '' : 'none'); b.type = 'button'; if (c) b.style.setProperty('--bg', pal(c).bg); b.title = name; b.setAttribute('aria-label', name); b.onclick = () => tap(c); marks.push([b, c]); to.append(b); };
+  const ch = chart(c => { live(c); show(); }, () => { done(); show(); }), any = el('label', 'any'), inp = el('input'); let t = 0;
+  if (quick) { const a = el('div', 'sw'); for (const c of HUES) sw(a, c, PAL[c].n); if (none) sw(a, '', 'Без цвета'); out.push(a); } out.push(ch); const own = ownHues(); if (own.length) { const a = el('div', 'sw own'); for (const c of own) sw(a, c, 'Ваш цвет ' + c); out.push(a); }
+  inp.type = 'color'; inp.setAttribute('aria-label', 'Любой цвет'); const c0 = now(); inp.value = c0 ? pal(c0).bg : skin?.bg || (ink.dark ? '#14214f' : '#ffffff'); any.append(el('i'), 'Любой цвет', inp);
+  inp.oninput = () => { live(inp.value.toLowerCase()); show(); clearTimeout(t); t = setTimeout(done, 700); }; inp.onchange = () => { clearTimeout(t); done(); show(); }; const r = el('div', 'row'); r.append(any, ...extra); out.push(r); show(); return out;
+}
 
+/* ---------- Окошки с цветом ---------- */
+/* popDone: записать то, что ещё только примеряют, окошко могут закрыть посреди выбора. popShut: что сделать, когда оно закрылось */
+let popFor = null, popDone = null, popShut = null;
+function placePop(btn, wide, seen) {
+  pop.hidden = false; const low = !!wide && W < 760; pop.classList.toggle('wide', !!wide); pop.classList.toggle('low', low); pop.style.cssText = ''; if (wide && !toastUndo) $('#toast').hidden = true; if (low) return; const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  let x = clamp(r.left + r.width / 2 - w / 2, 10, innerWidth - w - 10), y = r.bottom + 10 + h < innerHeight ? r.bottom + 10 : Math.max(10, r.top - h - 12);
+  /* То, что красят (seen), должно остаться на виду: если палитра его закрывает, она встаёт сбоку */
+  const s = seen && !seen.hidden && seen.getBoundingClientRect(); if (s && x < s.right + 8 && x + w > s.left - 8 && y < s.bottom + 8 && y + h > s.top - 8) { const side = s.right + w + 30 < innerWidth ? s.right + 20 : s.left - w - 30 > 0 ? s.left - w - 20 : null; if (side !== null) { x = side; y = clamp(s.top, 10, Math.max(10, innerHeight - h - 10)); } }
+  pop.style.left = x + 'px'; pop.style.top = y + 'px';
+}
+const popCap = t => { const c = el('div', 'cap'), b = el('button', '', 'Готово'); b.type = 'button'; b.onclick = closePop; c.append(el('b', '', t), b); return c; };
+const chip = c => { const i = el('i', 'chip'); i.style.background = c; return i; };
+function openPop(btn, ids, title) {
+  if (popFor === btn && !title) { closePop(); return; } closePop(); popFor = btn; const all = () => ids.map(i => items.get(i)).filter(Boolean), list = all(), flat = list.filter(isCard), bare = flat.length === list.length; let before = null;
+  const paintAll = fn => { for (const i of all()) { fn(i); repaint(i.id); if (i.k === 'text') sizeText(i); } }, apply = fn => { popDone?.(); const b = keep(ids); paintAll(fn); commit(b); if (popDone === done) fill(); };
+  const live = c => { before ||= keep(ids); paintAll(i => { if (c) i.c = c; if (isCard(i)) i.v = c ? 0 : -1; }); }, done = popDone = () => { if (before) { const b = before; before = null; commit(b); } };
+  const now = () => { const l = all(); return l.every(i => isCard(i) && i.v < 0) ? '' : l.every(i => i.c === l[0].c && !(isCard(i) && i.v < 0)) ? l[0].c : null; };
+  const fill = () => {
+    const extra = []; if (flat.length && !title) {
+      const f = el('button', '', 'Своё фото'); extra.push(f); f.onclick = () => pickImage(async file => { toast('Загружаю фото'); const u = await uploadImage(file); if (u) { apply(i => { if (isCard(i)) i.ci = u.p || u.id; }); toast('Фото на карточке'); } });
+      if (all().some(i => isCard(i) && i.ci)) { const n = el('button', '', 'Убрать фото'); n.onclick = () => apply(i => { if (isCard(i)) i.ci = null; }); extra.push(n); }
+    }
+    pop.replaceChildren(popCap(title || 'Цвет'), ...huePick({ quick: true, none: bare, now, live, done, extra }));
+    if (list.every(i => i.k === 'text')) { const w = el('div', 'row'); for (const [t, v] of [['Обычный', 0], ['Жирный', 1]]) { const b = el('button', '', t); b.setAttribute('aria-pressed', all().every(i => i.b === v)); b.onclick = () => apply(i => { i.b = v; }); w.append(b); } pop.append(w); }
+  };
+  fill(); placePop(btn, true, !title && selBox); if (!title) peek();
+}
+/* На телефоне палитра встаёт снизу. То, что красят, должно остаться на виду над ней. Потом доска возвращается туда, где была */
+function peek() {
+  const l = [...sel].map(i => items.get(i)).filter(Boolean), b = l.length && pop.classList.contains('low') && bounds(l); if (!b) return; const top = topIn() + (S ? 16 : 66) + (l.some(isGroup) ? 34 : 0), low = pop.getBoundingClientRect().top - 16, a = toScreen(b.x, b.y), w = b.w * cam.z, h = b.h * cam.z;
+  if (a.y >= top && a.y + h <= low && a.x > -w / 3 && a.x + w < W + w / 3) return; const z = Math.min(cam.z, Math.max(40, low - top) / b.h, (W - 24) / b.w), was = { ...cam }, to = { z, x: b.x + b.w / 2, y: b.y + b.h / 2 - ((top + low) / 2 - H / 2) / z }; flyTo(to, 260);
+  popShut = () => { const c = fly ? fly.b : cam; if (c.x === to.x && c.y === to.y && c.z === to.z) flyTo(was, 260); };  /* если доску за это время двигали руками, она остаётся где есть */
+}
+/* Цвет фона открытой доски. Пока выбирают, страница сразу в этом цвете */
+function openBg(btn) {
+  closePop(); popFor = btn; let c = null, on = false; const own = () => on ? c : S ? items.get(S).bg : wall.bg, done = popDone = () => { if (!on) return; on = false; setBg(c); };
+  const live = v => { c = v; on = true; dress(v || undefined); if (!v) dress(S ? bgOf(items.get(S).p) : null); }, reset = el('button', '', S ? 'Как снаружи' : 'Обычный'); reset.type = 'button'; reset.onclick = () => { live(null); done(); openBg(btn); };
+  pop.replaceChildren(popCap('Цвет фона'), ...huePick({ now: own, live, done, shown: () => reset.setAttribute('aria-pressed', !own()), extra: [reset] })); placePop(btn, true);
+}
+/* Любой цвет для строк, которые сейчас пишут. Пока открыта палитра, курсор ждёт на своём месте */
+function openInk(list) {
+  const me = T, it = items.get(T.id), r = range()?.getClientRects()[0] || list[0].getBoundingClientRect(), set = c => { for (const x of list) tint(x, c); if (it) tintText(me.n, it); }, done = () => { if (T === me) onType(); }, plain = el('button', '', 'Обычный'); closePop(); me.keep = markSel(); me.hold = true; me.x.blur(); popFor = menu;
+  const now = () => list.every(x => x.dataset.c === list[0].dataset.c) ? list[0].dataset.c || '' : null; plain.type = 'button'; popShut = () => { if (T !== me || !me.hold) return; me.x.focus({ preventScroll: true }); me.hold = false; backSel(me.keep); };
+  const parts = huePick({ now, live: set, done, shown: () => plain.setAttribute('aria-pressed', now() === ''), extra: [plain] }); plain.onclick = () => { set(null); done(); closePop(); }; pop.replaceChildren(popCap('Цвет текста'), ...parts); placePop({ getBoundingClientRect: () => r }, true, me.n);
+}
+/* Шестерёнка внутри карточки */
+function openGear(btn) {
+  if (popFor === btn) { closePop(); return; } closePop(); popFor = btn; const it = items.get(S), g = el('div', 'gear'), add = (ic, t, fn, c) => { const b = el('button'); b.innerHTML = icon(ic); b.append(t); if (c) b.append(chip(c)); b.onclick = () => { closePop(); fn(); }; g.append(b); };
+  add('paper', 'Цвет фона', () => openBg(btn), 'var(--paper)'); if (it.k !== 'photo') add('color', 'Цвет карточки', () => openPop(btn, [S], 'Цвет карточки'), isCard(it) && it.v < 0 ? 'var(--card)' : pal(it.c).bg);
+  if (isCard(it)) { const id = S, set = v => { const b = keep([id]), i = items.get(id); if (!i) return; i.ci = v; commit(b); repaint(id); }; add('photo', 'Своё фото', () => pickImage(async f => { toast('Загружаю фото'); const u = await uploadImage(f); if (u) { set(u.p || u.id); toast('Фото на карточке'); } })); if (it.ci) add('close', 'Убрать фото', () => set(null)); }
+  if (saver) add('save', 'Скачать', saveAs); lockItems(it.id, add); add('bin', 'Удалить карточку', () => { const id = S; leave(); remove([id]); }); pop.replaceChildren(g); placePop(btn);
+}
+function closePop() { const f = popDone, g = popShut; popDone = popShut = null; f?.(); if (!pop.hidden) pop.hidden = true; pop.classList.remove('wide', 'low'); popFor = null; g?.(); }
+doc.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && !popFor?.contains(e.target)) closePop(); }, true);
 /* ---------- Рисование от руки ---------- */
 /* Рисунок такой же предмет доски, как остальные: его можно выбрать, двигать, увеличить и удалить. Линии, проведённые подряд рядом друг с другом,
    складываются в один рисунок, поэтому слово от руки двигается целиком. Рисунок поверх карточки, заметки или текста прикреплён к ним и едет вместе */
 const NIBS = { pen: [2.5, 4.5, 8], mark: [12, 20, 32] }, POTS = ['tomato', 'cobalt', 'grass', 'sun', 'plum', 'slate'];
 /* Чернила: ручка на белой бумаге и на ночной, маркер на белой и на ночной */
 const DYE = { tomato: ['#e23b27', '#ff7a66', '#ff8a76', '#ff5a3c'], cobalt: ['#2f57e6', '#93b3ff', '#86acff', '#5c8fff'], grass: ['#1d8f5b', '#6fdc9f', '#74dba0', '#2fd07c'], sun: ['#ee8413', '#ffc63d', '#ffd23c', '#ffb400'], plum: ['#7a45ab', '#c99ff2', '#c79bf0', '#b36bff'], slate: ['#1a1e3a', '#f1f3ff', '#a3abc6', '#a3abc6'], rose: ['#dd4c81', '#ffa9c6', '#ffa3c4', '#ff6fa3'], sky: ['#2b86cc', '#83ccf5', '#86d0ff', '#3fb4ff'] };
-const kept = store.get('pen') || {}, pick1 = (v, l, d) => l.includes(v) ? v : d;
+const kept = store.get('pen') || {}, pick1 = (v, l, d) => l.includes(v) || (l === POTS && isHex(v)) ? v : d;
 const pen = { on: false, tool: pick1(kept.tool, ['pen', 'mark'], 'pen'), c: { pen: pick1(kept.c?.pen, POTS, 'tomato'), mark: pick1(kept.c?.mark, POTS, 'sun') }, n: { pen: pick1(kept.n?.pen, [0, 1, 2], 1), mark: pick1(kept.n?.mark, [0, 1, 2], 1) }, last: null, stylus: false };
 const soft = () => ink.dark ? .45 : .42;  /* маркер просвечивает, текст под ним читается */
-const dye = (c, hl) => DYE[c][(hl ? 2 : 0) + (ink.dark ? 1 : 0)];
+/* Чернила на нынешнем фоне: если линия на нём теряется, она чуть светлее или темнее */
+const dyes = new Map(), dye = (c, hl) => { const k = c + (hl ? '+' : ''); let v = dyes.get(k); if (!v) { v = DYE[c]?.[(hl ? 2 : 0) + (ink.dark ? 1 : 0)] || c; dyes.set(k, v = legible(v, paperNow(), hl ? skin ? 1.5 : 1.3 : 2, ink.dark)); } return v; };
 
 /* Рисунок по тексту заметки листается вместе с текстом и не вылезает за её края. Его место записано так, будто заметка не пролистана,
    slip говорит, на сколько он сейчас сдвинут. Рисунок поверх полосы с названием или через край заметки держится за саму заметку */
@@ -753,17 +887,20 @@ function neat(raw) {
 
 /* Лоток с ручками вместо нижней панели */
 function setPen(on) {
-  if (pen.on === on) return; endText(); endRename(true); if (on && pickMode) setPick(false); select([]); if (act?.kind === 'pen') cancelAct(); pen.on = on; pen.last = null; pen.stylus = false; if (pen.tool === 'wipe') pen.tool = 'pen';
+  if (pen.on === on) return; endText(); endRename(true); closePop(); if (on && pickMode) setPick(false); select([]); if (act?.kind === 'pen') cancelAct(); pen.on = on; pen.last = null; pen.stylus = false; if (pen.tool === 'wipe') pen.tool = 'pen';
   doc.body.classList.toggle('drawing', on); board.classList.toggle('pen', on); $('#pens').hidden = !on; if (!on) { if (!toastUndo) $('#toast').hidden = true; touch(); return; } paintPens(); const n = store.get('penhint') || 0; if (n < 2) { store.set('penhint', n + 1); toast(finger.matches ? 'Рисуйте одним пальцем. Двумя можно двигать и приближать доску' : 'Рисуйте мышью. Колесо меняет масштаб, пробел с мышью двигает доску'); } touch();
 }
 function paintPens() {
-  const hl = pen.tool === 'mark', kit = hl ? 'mark' : 'pen', wipe = pen.tool === 'wipe', look = (c, hl) => `light-dark(${DYE[c][hl ? 2 : 0]},${DYE[c][hl ? 3 : 1]})`;
+  const hl = pen.tool === 'mark', kit = hl ? 'mark' : 'pen', wipe = pen.tool === 'wipe', look = (c, hl) => skin || !DYE[c] ? dye(c, hl) : `light-dark(${DYE[c][hl ? 2 : 0]},${DYE[c][hl ? 3 : 1]})`;
   for (const b of $('#pens .kit').children) { const t = b.dataset.tool; b.setAttribute('aria-pressed', t === pen.tool); if (t !== 'wipe') b.style.setProperty('--tip', look(pen.c[t], t === 'mark')); }
   const set = fn => { if (wipe) pen.tool = kit; fn(); store.set('pen', { tool: pen.tool, c: pen.c, n: pen.n }); paintPens(); }, box = $('#pens .pots'); box.replaceChildren();
   for (const c of POTS) { const b = el('button', 'pot'), i = el('i'); i.style.background = look(c, hl); b.append(i); b.title = c === 'slate' ? (hl ? 'Серый' : 'Чернильный') : PAL[c].n; b.setAttribute('aria-label', 'Цвет: ' + b.title); b.setAttribute('aria-pressed', !wipe && pen.c[kit] === c); b.onclick = () => set(() => { pen.c[kit] = c; }); box.append(b); }
+  { const b = el('button', 'pot'), i = el('i', 'rain'), own = !POTS.includes(pen.c[kit]); i.style.setProperty('--own', own ? look(pen.c[kit], hl) : 'transparent'); b.append(i); b.title = 'Другой цвет'; b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', !wipe && own); b.onclick = () => openPen(b, kit, hl, set); box.append(b); if (popFor?.classList?.contains('pot')) popFor = b; }
   box.append(el('span'));
   for (const [n, t] of [[0, 'Тонко'], [1, 'Средне'], [2, 'Толсто']]) { const b = el('button', 'nib'), i = el('i'), d = [6, 11, 18][n]; i.style.cssText = `width:${d}px;height:${d}px`; b.append(i); b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-pressed', !wipe && pen.n[kit] === n); b.onclick = () => set(() => { pen.n[kit] = n; }); box.append(b); }
 }
+/* Любой цвет для ручки и маркера */
+function openPen(btn, kit, hl, set) { if (popFor === btn) { closePop(); return; } closePop(); popFor = btn; pop.replaceChildren(popCap(hl ? 'Цвет маркера' : 'Цвет ручки'), ...huePick({ now: () => pen.c[kit], live: c => set(() => { pen.c[kit] = c; }), done() {} })); placePop(btn, true); }
 for (const b of $('#pens .kit').children) b.onclick = () => { pen.tool = b.dataset.tool; pen.last = null; if (pen.tool !== 'wipe') store.set('pen', { tool: pen.tool, c: pen.c, n: pen.n }); paintPens(); };
 board.addEventListener('mousedown', e => { if (pen.on) e.preventDefault(); });
 $('#p-undo').onclick = () => { pen.last = null; undo(); }; $('#p-done').onclick = () => setPen(false); $('#add-pen').onclick = () => setPen(true);
@@ -893,7 +1030,7 @@ const camOf = id => { const k = camsKept.get(id), c = cams.get(id) || (k && { x:
 function go(id) {
   if (pen.on) setPen(false); endText(); endRename(true); cancelAct(); stopMotion(); closePop(); closeSlash(); P.clear(); if (pickMode) setPick(false); select([]); saveTitle(); saveCam(); doc.activeElement?.blur?.();
   for (const n of nodes.values()) n.remove(); nodes.clear(); for (const g of gnodes.values()) { g.f.remove(); g.t.remove(); } gnodes.clear(); stage?.off(); stage = null; note = '';
-  S = id; const it = id && items.get(id), c = camOf(id); doc.body.classList.toggle('inside', !!id); head.hidden = !id;
+  S = id; const it = id && items.get(id), c = camOf(id); doc.body.classList.toggle('inside', !!id); head.hidden = !id; dress(); keepSkin();
   if (it) { title.value = it.t; fitTitle(); if (it.a) setStage(it); }
   if (c) Object.assign(cam, c, { z: clamp(c.z, ZMIN, ZMAX) }); else first0(); rebase(); hint(); syncDock(); showState(); if (clip) tellClip(); touch();
 }
@@ -924,7 +1061,7 @@ function fitTitle() { title.style.fontSize = ''; const f = parseFloat(getCompute
 function saveTitle() { clearTimeout(titleT); const it = S && items.get(S); if (!it || head.hidden) return; const t = title.value.replace(/\s*\n\s*/g, ' ').trim(); if (t !== it.t) { it.t = t; queueItem(S); if (clip) tellClip(); } }
 title.addEventListener('input', () => { fitTitle(); clearTimeout(titleT); titleT = setTimeout(saveTitle, 420); }); title.addEventListener('blur', saveTitle); title.addEventListener('focus', () => { endText(); select([]); });
 title.addEventListener('keydown', e => { if ((e.key === 'Enter' && !e.isComposing) || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); title.blur(); board.focus({ preventScroll: true }); } });
-$('#h-back').onclick = leave; $('#h-set').onclick = e => { endText(); select([]); openPop(e.currentTarget, [S], true); };
+$('#h-back').onclick = leave; $('#h-set').onclick = e => { const b = e.currentTarget; endText(); select([]); openGear(b); };
 
 /* Сколько места файл занимает на своей доске, пока она закрыта. Сколько в документе страниц, тогда ещё неизвестно, поэтому с большим запасом */
 function stageBox({ k, a }) { const r = a.w && a.h ? a.h / a.w : 0, vid = a.type.startsWith('video/'), pdf = a.type === 'application/pdf', w = k === 'photo' ? (r > 1.3 ? 640 : 900) : vid ? (r > 1.3 ? 560 : 900) : pdf ? 760 : 620; return { w, h: k === 'photo' ? w * (r || .66) : vid ? w * (r || .5625) : pdf ? 1e5 : 250 }; }
@@ -1005,7 +1142,7 @@ const parseText = s => { const o = []; for (const l of s.replace(/^\ufeff/, '').
 const toMd = l => { let n = 0; return l.map(b => { const s = (b.x || []).map(r => typeof r === 'string' ? r : `${r.b ? '**' : ''}${r.i ? '_' : ''}${r.k ? '~~' : ''}${r.s}${r.k ? '~~' : ''}${r.i ? '_' : ''}${r.b ? '**' : ''}`).join(''); n = b.t === 'ol' ? n + 1 : 0; return b.t === 'h1' ? '# ' + s : b.t === 'h' ? '## ' + s : b.t === 'li' ? '- ' + s : b.t === 'ol' ? n + '. ' + s : b.t === 'todo' ? `- [${b.d ? 'x' : ' '}] ${s}` : b.t === 'quote' ? '> ' + s : b.t === 'hr' ? '---' : s; }).join('\n'); };
 const URLS = /https?:\/\/[^\s<>"«»]*[^\s<>"«».,;:!?)\]]/g;
 function addText(to, s) { let i = 0; for (const m of s.matchAll(URLS)) { if (m.index > i) to.append(s.slice(i, m.index)); const a = el('a', '', m[0]); a.href = m[0]; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.contentEditable = 'false'; a.draggable = false; to.append(a); i = m.index + m[0].length; } if (i < s.length) to.append(s.slice(i)); }
-const tint = (n, c) => { if (INKS[c]) { n.dataset.c = c; n.style.color = `light-dark(${INKS[c]})`; } else { delete n.dataset.c; n.style.color = ''; } };
+const tint = (n, c) => { if (isHue(c)) { n.dataset.c = c; n.style.color = `light-dark(${inkPair(c)})`; } else { delete n.dataset.c; n.style.color = ''; } };
 function mkBlock(b) {
   const n = el('div', 'b'); n.dataset.t = b.t; if (b.d) n.dataset.d = 1; if (b.c) tint(n, b.c); if (b.t === 'hr') { n.contentEditable = 'false'; n.append(el('hr')); return n; }
   for (const r of b.x || []) { if (typeof r === 'string') { addText(n, r); continue; } let to = n; for (const [k, t] of [['b', 'b'], ['i', 'i'], ['k', 's']]) if (r[k]) { const w = el(t); to.append(w); to = w; } addText(to, r.s); } tidy(n); return n;
@@ -1096,7 +1233,7 @@ function paintSlash() {
   const q = M.q.trim().toLowerCase(), q2 = toRu(q), out = [], hits = []; M.l = [];
   const rank = (n, k) => { n = n.toLowerCase(); return Math.min(...[q, q2].map(v => n.startsWith(v) ? 0 : n.includes(' ' + v) ? 1 : n.includes(v) ? 2 : k.split(' ').some(w => w.startsWith(v)) ? 3 : 9)); };
   const add = (id, name, ic) => { const b = el('button', 'sl'); b.type = 'button'; b.setAttribute('role', 'option'); b.innerHTML = icon(ic); b.append(name); b.onclick = () => runSlash(id); M.l.push(b); return b; };
-  const inks = () => { if (q && rank('Цвет текста', '') > 8) return; const r = el('div', 'inks'); for (const c of ['slate', ...HUES.filter(c => c !== 'slate')]) { const b = el('button', '', 'А'); b.type = 'button'; b.title = c === 'slate' ? 'Обычный' : PAL[c].n; b.setAttribute('aria-label', 'Цвет: ' + b.title); b.style.color = `light-dark(${INKS[c]})`; b.onclick = () => runSlash('ink', c); r.append(b); } out.push(el('p', '', 'Цвет текста'), r); };
+  const inks = () => { if (q && rank('Цвет текста', '') > 8) return; const r = el('div', 'inks'); for (const c of ['slate', ...HUES.filter(c => c !== 'slate')]) { const b = el('button', '', 'А'); b.type = 'button'; b.title = c === 'slate' ? 'Обычный' : PAL[c].n; b.setAttribute('aria-label', 'Цвет: ' + b.title); b.style.color = `light-dark(${INKS[c]})`; b.onclick = () => runSlash('ink', c); r.append(b); } const any = el('button', 'more'); any.type = 'button'; any.append(el('i', 'rain'), 'Другой'); any.setAttribute('aria-label', 'Другой цвет текста'); any.onclick = () => runSlash('ink', 'any'); r.append(any); out.push(el('p', '', 'Цвет текста'), r); };
   for (const s of M.mode === 'add' ? ['add'] : M.pick ? ['abc', 'line'] : ['line', 'abc']) { const [name, all] = SLASH[s], l = all.filter(i => !(M.pick && i[0] === 'hr')); if (q) hits.push(...l); else out.push(el('p', '', name), ...l.map(i => add(...i))); if (s === 'abc') inks(); }
   if (q) out.unshift(...hits.map(h => [rank(h[1], h[3]), h]).filter(h => h[0] < 9).sort((a, b) => a[0] - b[0]).map(([, i]) => add(...i)));
   if (!out.length) { if (q.includes(' ') || q.length > 14) { closeSlash(); return; } out.push(el('p', '', 'Такого пункта нет')); } menu.replaceChildren(...out); menu.scrollTop = 0; pickSlash(0); placeSlash();
@@ -1117,6 +1254,7 @@ function runSlash(id, c) {
   if (m.mode === 'key' && own) { const r = range(), o = r && cur(r) === b ? offsetIn(b, r.startContainer, r.startOffset) : m.at + 1 + m.q.length, d = doc.createRange(); d.setStart(...posIn(b, m.at)); d.setEnd(...posIn(b, o)); d.deleteContents(); b.normalize(); tidy(b); setCaret(b, m.at); }
   if (id === 'hr') { const h = mkBlock({ t: 'hr' }); if (b.textContent) { b.after(h); if (!h.nextElementSibling || solid(h.nextElementSibling)) h.after(mkBlock({ t: 'p' })); setCaret(h.nextElementSibling, 0); } else { b.before(h); setCaret(b, 0); } onType(); return; }
   const r = range(), flat = !r || r.collapsed, all = [...B.children], list = flat ? [b] : all.slice(all.indexOf(cur(r)), all.indexOf(curEnd(r)) + 1).filter(x => !solid(x));
+  if (id === 'ink' && c === 'any') { normalize(); onType(); openInk(list); return; }
   if (id === 'ink') for (const x of list) tint(x, c === 'slate' ? null : c);
   else if (['bold', 'italic', 'strikeThrough'].includes(id)) { doc.execCommand('styleWithCSS', false, false); if (flat && b.textContent) { getSelection().selectAllChildren(b); doc.execCommand(id); setCaret(b, b.textContent.length); } else doc.execCommand(id); }
   else { const off = id !== 'p' && list.every(x => x.dataset.t === id); for (const x of list) { x.dataset.t = off ? 'p' : id; if (id !== 'todo') delete x.dataset.d; } } normalize(); onType();
@@ -1137,7 +1275,7 @@ doc.addEventListener('selectionchange', () => { if (!B || T?.hold) return; if (M
 const to64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 const from64 = (s, type) => { const t = atob(s), a = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) a[i] = t.charCodeAt(i); return new Blob([a], { type }); };
 async function copyAll() {
-  endText(); saveTitle(); toast('Собираю копию доски'); const out = { format: 'my-space-copy', v: 1, made: new Date().toISOString(), items: {}, bodies: {}, files: {} }, need = new Map(); let miss = 0;
+  endText(); saveTitle(); toast('Собираю копию доски'); const out = { format: 'my-space-copy', v: 1, made: new Date().toISOString(), items: {}, bodies: {}, files: {}, ...(wall.bg && { space: { bg: wall.bg } }) }, need = new Map(); let miss = 0;
   for (const i of items.values()) { if (i._up || inVault(i.p)) continue; out.items[i.id] = pack(i); if (i.a?.id) need.set(i.a.id, { name: i.a.name || '', type: i.a.type || '' }); for (const q of [i.a?.p, i.ci]) if (q && !need.has(q)) need.set(q, { name: '', type: '' }); }
   for (const i of items.values()) if (roomy(i) && !i._up && !inVault(i.id)) { try { const s = await db.doc('bodies/' + i.id).get(); if (s.exists) out.bodies[i.id] = clone(s.data()); } catch { if (!i.mv) miss++; } }
   let n = 0; for (const [id, f] of need) { n++; if (need.size > 3) toast(`Собираю копию доски, файл ${n} из ${need.size}`); try { const r = await fetch(blob(id)); if (!r.ok) throw 0; const b = await r.blob(); out.files[id] = { name: f.name, type: f.type || b.type, size: b.size, data: await to64(b) }; } catch { miss++; } }
@@ -1152,7 +1290,7 @@ async function bringCopy(file) {
   const l = Object.entries(c.items).filter(([id, d]) => d && (!items.has(id) || (items.get(id).u || 0) < (d.u || 0))), used = new Set(l.flatMap(([, d]) => [d.a?.id, d.a?.p, d.ci]).filter(Boolean)), ids = new Map(), files = Object.entries(c.files || {}).filter(([id]) => used.has(id)), hid = c.sealed && vault ? vault.fresh(c.sealed) : 0; let n = 0;
   if (!l.length && !hid) { toast('Всё из этой копии здесь уже есть'); return; }
   for (const [id, f] of files) { n++; toast(`Переношу файлы: ${n} из ${files.length}`); const b = from64(f.data, f.type), r = await upload(f.name ? new File([b], f.name, { type: f.type }) : b, f.type); if (!r) { toast('Перенос остановился: файл не загрузился. Попробуйте ещё раз, лишнего не появится'); return; } ids.set(id, r.id); }
-  toast('Переношу карточки'); const at = id => id ? ids.get(id) || id : id;
+  toast('Переношу карточки'); if (!wall.bg && isHex(c.space?.bg)) { saveWall(c.space.bg); dress(); keepSkin(); } const at = id => id ? ids.get(id) || id : id;
   for (const [id, b] of Object.entries(c.bodies || {})) if (c.items[id]) { const s = await db.doc('bodies/' + id).get(); if (!s.exists) await db.doc('bodies/' + id).set({ ...b, b: (b.b || []).map(q => q.a ? { ...q, a: { ...q.a, id: at(q.a.id), p: at(q.a.p) } } : q) }); }
   for (const [id, d] of l) { const v = { ...d, ...(d.a && { a: { ...d.a, id: at(d.a.id), p: at(d.a.p) } }), ...(d.ci && { ci: at(d.ci) }) }; take(id, v); write('items/' + id, v); }
   if (hid) try { await settled(); await vault.bring(c.sealed, Object.fromEntries(Object.entries(c.sealedFiles || {}).map(([id, f]) => [id, { ms: f.ms, s: f.s, body: from64(f.data, 'application/octet-stream') }]))); } catch { toast('Секретные карточки перенеслись не полностью. Загрузите копию ещё раз'); return; }
@@ -1161,9 +1299,9 @@ async function bringCopy(file) {
 const copyIn = el('input'); copyIn.type = 'file'; copyIn.accept = 'application/json,.json'; copyIn.onchange = () => { const f = copyIn.files[0]; copyIn.value = ''; if (f) bringCopy(f); };
 /* Меню под названием доски */
 function openMain() {
-  const btn = $('#top'); if (popFor === btn) { closePop(); return; } endText(); closePop(); popFor = btn; const g = el('div', 'gear'), add = (ic, t, fn) => { const b = el('button'); b.innerHTML = icon(ic); b.append(t); b.onclick = () => { closePop(); fn(); }; g.append(b); };
-  pop.replaceChildren(); for (const s of [site?.email, site?.room]) if (s) pop.append(el('p', 'mail', s)); if (site?.folder()) add('open', 'Открыть папку на Диске', () => { const l = el('a'); l.href = site.folder(); l.target = '_blank'; l.rel = 'noopener noreferrer'; l.click(); });
-  if (saver && db) add('save', 'Скачать копию доски', copyAll); if (site) { add('photo', 'Загрузить копию', () => copyIn.click()); add('back', 'Выйти', () => site.logout()); } pop.append(g); pop.hidden = false; const r = btn.getBoundingClientRect(); pop.style.left = Math.max(10, r.left) + 'px'; pop.style.top = r.bottom + 10 + 'px';
+  const btn = $('#top'); if (popFor === btn) { closePop(); return; } endText(); closePop(); popFor = btn; const g = el('div', 'gear'), add = (ic, t, fn, c) => { const b = el('button'); b.innerHTML = icon(ic); b.append(t); if (c) b.append(chip(c)); b.onclick = () => { closePop(); fn(); }; g.append(b); };
+  add('paper', 'Цвет фона', () => openBg(btn), 'var(--paper)'); pop.replaceChildren(); for (const s of [site?.email, site?.room]) if (s) pop.append(el('p', 'mail', s)); if (site?.folder()) add('open', 'Открыть папку на Диске', () => { const l = el('a'); l.href = site.folder(); l.target = '_blank'; l.rel = 'noopener noreferrer'; l.click(); });
+  if (saver && db) add('save', 'Скачать копию доски', copyAll); if (site) { add('photo', 'Загрузить копию', () => copyIn.click()); add('back', 'Выйти', () => site.logout()); } pop.append(g); pop.style.cssText = ''; pop.hidden = false; const r = btn.getBoundingClientRect(); pop.style.left = Math.max(10, r.left) + 'px'; pop.style.top = r.bottom + 10 + 'px';
 }
 $('#top').onclick = () => { if (lost.size || site?.knock) again(); else if (!locked && ready) openMain(); };
 /* ---------- Секретные карточки ---------- */
@@ -1203,7 +1341,7 @@ function lockItems(id, add) {
   if (vault.state === 'open') add('lock', 'Закрыть на замок', () => lockNow()); add('key', 'Сменить пароль', askChange); add('unlock', 'Снять замок', () => dropSecret(id));
 }
 function openLock(btn, id) {
-  if (popFor === btn) { closePop(); return; } closePop(); popFor = btn; const g = el('div', 'gear'); lockItems(id, (ic, t, fn) => { const b = el('button'); b.innerHTML = icon(ic); b.append(t); b.onclick = () => { closePop(); fn(); }; g.append(b); }); pop.replaceChildren(g); pop.hidden = false; const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight; pop.style.left = clamp(r.left + r.width / 2 - w / 2, 10, innerWidth - w - 10) + 'px'; pop.style.top = (r.bottom + 10 + h < innerHeight ? r.bottom + 10 : Math.max(10, r.top - h - 12)) + 'px';
+  if (popFor === btn) { closePop(); return; } closePop(); popFor = btn; pop.style.cssText = ''; const g = el('div', 'gear'); lockItems(id, (ic, t, fn) => { const b = el('button'); b.innerHTML = icon(ic); b.append(t); b.onclick = () => { closePop(); fn(); }; g.append(b); }); pop.replaceChildren(g); pop.hidden = false; const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight; pop.style.left = clamp(r.left + r.width / 2 - w / 2, 10, innerWidth - w - 10) + 'px'; pop.style.top = (r.bottom + 10 + h < innerHeight ? r.bottom + 10 : Math.max(10, r.top - h - 12)) + 'px';
 }
 async function lockNow() { if ([...items.values()].some(i => i._up && inVault(i.p))) { toast('Подождите, пока загрузятся файлы'); return; } await vault.lock(); }
 if (vault) {
@@ -1218,7 +1356,7 @@ if (vault) {
 }
 
 /* ---------- Поиск и корзина ---------- */
-const dot = it => { const d = el('div', 'dot'); d.style.setProperty('--bg', PAL[it.c].bg); if (it.k === 'text') { d.textContent = 'Т'; d.classList.add('t'); d.style.color = `light-dark(${INKS[it.c]})`; } else if (it.k === 'ink') { d.classList.add('t'); d.innerHTML = icon('pen'); d.style.color = dye(it.c); } else if (it.k === 'memo') d.classList.add('m'); else if (it.k !== 'group') { d.classList.toggle('n', isCard(it) && it.v < 0); coverInto(d, it); } return d; };
+const dot = it => { const d = el('div', 'dot'); d.style.setProperty('--bg', pal(it.c).bg); if (it.k === 'text') { d.textContent = 'Т'; d.classList.add('t'); d.style.color = `light-dark(${inkPair(it.c)})`; } else if (it.k === 'ink') { d.classList.add('t'); d.innerHTML = icon('pen'); d.style.color = dye(it.c); } else if (it.k === 'memo') d.classList.add('m'); else if (it.k !== 'group') { d.classList.toggle('n', isCard(it) && it.v < 0); coverInto(d, it); } return d; };
 const nameOf = it => it.k === 'ink' ? 'Рисунок' : it.k === 'memo' ? (it.nm || it.t.split('\n').find(l => l.trim()) || 'Заметка').replace(/\s+/g, ' ').trim() : (it.k === 'text' ? it.t.split('\n').find(l => l.trim()) || 'Текст' : label(it)).replace(/\s+/g, ' ').trim() || (it.k === 'photo' ? it.a?.name || 'Фото' : it.k === 'group' ? 'Группа' : 'Без названия');
 const whereIs = it => it.p && items.get(it.p) ? `Внутри карточки «${nameOf(items.get(it.p))}»` : (it.g && items.get(it.g)?.t) || '';
 function openPanel(p) { endText(); select([]); p.hidden = false; }
@@ -1281,7 +1419,7 @@ let byKey = false; const tabbing = on => { byKey = on; doc.body.classList.toggle
 doc.addEventListener('keydown', e => {
   if (e.key === 'Tab') tabbing(true); const m = e.ctrlKey || e.metaKey, typing = /^(INPUT|TEXTAREA)$/.test(e.target.nodeName) || e.target.isContentEditable, c = e.code, one = sel.size === 1 && [...sel][0];
   if (M && !m && !typing && menuKey(e)) return;
-  if (e.key === 'Escape') { if (T) endText(true); else if (M) closeSlash(); else if (!pop.hidden) closePop(); else if (risen()) rise(false); else if (!$('#find').hidden) closePanel($('#find')); else if (!$('#bin').hidden) closePanel($('#bin')); else if (act) { cancelAct(); touch(); } else if (pen.on) setPen(false); else if (pickMode) setPick(false); else if (sel.size) select([]); else if (S) leave(); return; }
+  if (e.key === 'Escape') { if (!pop.hidden) closePop(); else if (T) endText(true); else if (M) closeSlash(); else if (risen()) rise(false); else if (!$('#find').hidden) closePanel($('#find')); else if (!$('#bin').hidden) closePanel($('#bin')); else if (act) { cancelAct(); touch(); } else if (pen.on) setPen(false); else if (pickMode) setPick(false); else if (sel.size) select([]); else if (S) leave(); return; }
   if (typing || locked || !$('#find').hidden || !$('#bin').hidden) return;
   if (c === 'Space') { if (e.target.nodeName !== 'BUTTON') { e.preventDefault(); space = true; } } else if (m && c === 'KeyZ') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (m && c === 'KeyY') { e.preventDefault(); redo(); } else if (m && c === 'KeyA') { e.preventDefault(); select(allHere().map(i => i.id)); } else if (m && c === 'KeyD') { e.preventDefault(); if (sel.size) duplicate(); } else if (m && c === 'KeyC' && !e.shiftKey && !e.altKey) { if (sel.size && !String(getSelection())) { e.preventDefault(); copySel(); } }
   else if (m && c === 'KeyV' && !e.shiftKey && !e.altKey) { if (clip && !e.repeat) { clearTimeout(clipT); clipT = setTimeout(putClip, 220); } }  /* браузер сам скажет, что лежит в буфере, см. paste ниже. Промолчит, значит, кладём копию */
@@ -1307,7 +1445,7 @@ doc.addEventListener('paste', e => {
 /* ---------- Загрузка ---------- */
 function take(id, raw) { const it = norm(raw, id), old = items.get(id); if (old && same(pack(old), pack(it))) return; items.set(id, it); topZ = Math.max(topZ, it.z); repaint(id); if (id === S && doc.activeElement !== title && title.value !== it.t) { title.value = it.t; fitTitle(); } }
 function settleLate() { for (const [id, raw] of [...late]) { if (held(id)) continue; late.delete(id); if (raw) take(id, raw); else dropLocal(id); } }
-async function replay(k, v) { const mine = k.startsWith('items/'), id = k.slice(k.indexOf('/') + 1); try { const s = await db.doc(k).get(), u = s.exists ? s.data().u || 0 : 0; if (busy(k) || (v.u || 0) <= u) return; if (mine) { take(id, v); recount(); hint(); } else bodies.set(id, clone(v.b || [])); write(k, v); } catch {} }
+async function replay(k, v) { const mine = k.startsWith('items/'), id = k.slice(k.indexOf('/') + 1); try { const s = await db.doc(k).get(), u = s.exists ? s.data().u || 0 : 0; if (busy(k) || (v.u || 0) <= u) return; if (k === 'space/main') { wall.bg = v.bg; wall.u = v.u; dress(); keepSkin(); } else if (mine) { take(id, v); recount(); hint(); } else bodies.set(id, clone(v.b || [])); write(k, v); } catch {} }
 async function boot(d) {
   readInk(); measure(); hint(); showState(); const use = n => window.claude?.use ? window.claude.use(n).catch(() => null) : null; let shown = false;
   const open = () => {
@@ -1316,15 +1454,16 @@ async function boot(d) {
     if (d?.draft?.id && alive(d.draft.id)) { const it = items.get(d.draft.id); if (Array.isArray(d.draft.b)) bodies.set(it.id, d.draft.b); if (typeof d.draft.t === 'string' && d.draft.t !== it.t) { it.t = d.draft.t; queueItem(it.id); } }
     if (site && Array.isArray(d?.steps)) { d.steps.forEach((l, i) => (i ? future : hist).push(...l.map(([sp, c]) => Object.assign(c, { sp })))); syncDock(); }
     if (Array.isArray(d?.clip?.ids)) { clip = { ...d.clip, mine: new Set(d.clip.mine) }; tellClip(); }
-    if (d?.open && alive(d.open)) { if (okCam(d.inner)) cams.set(d.open, d.inner); enter(d.open, { flat: true }); }
+    if (d?.open && alive(d.open)) { if (okCam(d.inner)) cams.set(d.open, d.inner); enter(d.open, { flat: true }); } dress(); keepSkin();
   };
   use('assets')?.then(a => { assets = a; }); use('downloads')?.then(s => { saver = s; }); db = await use('db'); const user = await use('user'); if (user && !(await user.isOwner()) && (await user.can('data.write')) !== null) { locked = true; ready = true; doc.body.classList.add('locked'); for (const s of ['#plus', '#dock', '#tools', '#zoom']) $(s).hidden = true; hint(); $('#state').textContent = ''; return; }
   if (!db) { open(); return; } let first = true; const slow = setTimeout(() => { if (first) $('#hint-load').textContent = 'Доска ещё загружается. Проверьте связь, она откроется сама.'; }, 10000);
+  db.collection('space').onSnapshot(s => { for (const c of s.docChanges()) if (c.doc.id === 'main' && !busy('space/main')) { const d = c.type === 'removed' ? {} : c.doc.data(); wall.bg = isHex(d.bg) ? d.bg : null; wall.u = d.u || 0; } if (ready && !popDone) { dress(); keepSkin(); } }, () => {});
   db.collection('items').onSnapshot(s => {
     for (const c of s.docChanges()) { const id = c.doc.id, raw = c.type === 'removed' ? null : c.doc.data(); if (held(id)) { late.set(id, raw); continue; } late.delete(id); if (raw) take(id, raw); else dropLocal(id); }
     if (first && (!s.metadata.fromCache || s.size)) { clearTimeout(slow); first = false; open(); }
     if (!s.metadata.fromCache) { const p = store.get('pending'); if (p) { store.set('pending', null); for (const [k, v] of p) if (v) replay(k, v); } }
-    recount(); if (S && !reach(items.get(S))) { go(null); toast('Эту карточку удалили на другом устройстве'); } for (const id of [...sel]) if (!alive(id)) { select([...sel].filter(alive)); break; } if (clip) tellClip(); if (ready) hint(); touch();
+    recount(); if (S && !reach(items.get(S))) { go(null); toast('Эту карточку удалили на другом устройстве'); } for (const id of [...sel]) if (!alive(id)) { select([...sel].filter(alive)); break; } if (clip) tellClip(); if (ready && !popDone) { dress(); keepSkin(); } if (ready) hint(); touch();
   }, () => { clearTimeout(slow); if (first) { $('#hint-load').textContent = 'Доска не загрузилась. Обновите страницу.'; } else { offline = true; showState(); } });
 }
 if (doc.fonts?.load) { Promise.all(['Я', 'A'].map(t => doc.fonts.load(FACE, t))).catch(() => {}).then(() => { faced = true; refit(); }); doc.fonts.addEventListener?.('loadingdone', () => { if (faced) refit(); }); }

@@ -308,7 +308,7 @@ function gate(kind) {
   a.href = HOME; a.removeAttribute('target'); a.onclick = e => { e.preventDefault(); if (kind === 'offline') location.reload(); else visit(false); };
 }
 function pass1() { $('#gate').hidden = true; doc.body.classList.remove('gated'); open(); }
-async function wipe() { shut(); docs.clear(); dirty.clear(); shards.clear(); swap.clear(); for (const k of Object.keys(kv)) delete kv[k]; try { await tx(['docs', 'kv'], t => { t.objectStore('docs').clear(); t.objectStore('kv').clear(); }); await window.caches?.delete('blobs'); for (const k of Object.keys(localStorage)) if (k.startsWith('doska-')) localStorage.removeItem(k); sessionStorage.removeItem('back'); } catch {} navigator.serviceWorker?.controller?.postMessage('forget'); }
+async function wipe() { shut(); docs.clear(); dirty.clear(); shards.clear(); swap.clear(); for (const k of Object.keys(kv)) delete kv[k]; try { await tx(['docs', 'kv'], t => { t.objectStore('docs').clear(); t.objectStore('kv').clear(); }); await window.caches?.delete('blobs'); for (const k of Object.keys(localStorage)) if (k.startsWith('doska-')) localStorage.removeItem(k); for (const k of ['back', 'doska-skin']) sessionStorage.removeItem(k); } catch {} navigator.serviceWorker?.controller?.postMessage('forget'); }
 site.logout = async () => { if (dirty.size && left() > 0) await Promise.race([cycle(), wait(6000)]); if (dirty.size && !confirm('Последние изменения ещё не ушли на Диск и пропадут на этом устройстве. Выйти?')) return; leaving = true; me = null; pass = null; await wipe(); try { localStorage.setItem('my-space-out', '1'); } catch {} chan?.postMessage({ out: 1 }); location.replace(HOME); };
 /* Ключ есть. asked: человек входил сам, а не страница тихо обновила ключ, поэтому проверяем, чей это Диск */
 async function begin(asked) {
@@ -317,7 +317,7 @@ async function begin(asked) {
   me = { email: mail }; if (kv.who !== mail) await setKv('who', mail); pass1(); say(); cycle(); navigator.storage?.persist?.().catch(() => {});
 }
 (async () => {
-  const came = back(); try { if (localStorage.getItem('my-space-out')) for (const k of Object.keys(localStorage)) if (k.startsWith('doska-') || k === 'my-space-out') localStorage.removeItem(k); } catch {}  /* после выхода не остаётся ничего, даже места, где стояла доска */
+  const came = back(); try { if (localStorage.getItem('my-space-out')) sessionStorage.removeItem('doska-skin'); if (localStorage.getItem('my-space-out')) for (const k of Object.keys(localStorage)) if (k.startsWith('doska-') || k === 'my-space-out') localStorage.removeItem(k); } catch {}  /* после выхода не остаётся ничего, даже места, где стояла доска */
   try { for (const [p, v] of await readAll('docs')) { docs.set(p, v); last = Math.max(last, v.u); } for (const [k, v] of await readAll('kv')) kv[k] = v; for (const b of kv.dirty || []) dirty.add(b); for (const [b, s] of kv.shards || []) shards.set(b, s); for (const b of kv.swap || []) swap.add(b); await regain(); } catch {}
   if (!CLIENT) { gate('setup'); return; } if (came?.pass) { pass = came.pass; await setKv('pass', pass); chan?.postMessage({ pass }); if (came.pop) { window.close(); await wait(1500); } } else if (kv.pass?.exp > Date.now()) pass = kv.pass;
   if (came?.e) { gate(came.e); return; } if (left() > 0) { begin(came?.pass && !came.still); return; } if (!kv.who) { gate(navigator.onLine ? 'login' : 'offline'); return; }
