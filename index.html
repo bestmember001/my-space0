@@ -10,7 +10,7 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#14214f" media="(prefers-color-scheme:dark)">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="My space">
-<script src="early.js?v=60fb983f757c"></script>
+<script src="early.js?v=2d579124c928"></script>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-180.png">
 <style>
 /* Тетрадь в клетку: белая бумага, голубая клетка, чернила. Ничего похожего на край листа.
@@ -40,6 +40,7 @@ button,input,textarea{font:inherit;color:inherit}button{border:0;background:none
 <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8.200 10.500V7.600a3.800 3.800 0 0 1 7.400-1.200M12 14.300v2"/></symbol>
 <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.500" r="4"/><path d="M11 12.500l8-8M16 7.500l2.700 2.700M13.500 10l2 2"/></symbol>
 <symbol id="i-paper" viewBox="0 0 24 24"><rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M3.900 13.500l9.600-9.600M6 19.300L19.300 6M13.500 20.100l6.600-6.600"/></symbol>
+<symbol id="i-frame" viewBox="0 0 24 24"><rect x="3.500" y="8" width="17" height="12" rx="2.500"/><path d="M3.500 10.500V5.800a1.500 1.500 0 0 1 1.500-1.500h5a1.500 1.500 0 0 1 1.500 1.500V8M8 12.300h8M8 15.800h5"/></symbol>
 <symbol id="i-memo" viewBox="0 0 24 24"><rect x="4.500" y="3.500" width="15" height="17" rx="2.500"/><path d="M4.500 8.200h15M8 12.200h8M8 16h5"/></symbol>
 <symbol id="i-pen" viewBox="0 0 24 24"><path d="M3.500 17.500C5.200 11.500 8 6.500 10 6.500c2.400 0-.8 6.300-.8 8.700 0 2.600 2.300 2 3.800-.2s2.700-2.800 3.500-1.500c.9 1.500 1.600 2.300 4 1.500"/></symbol>
 <symbol id="i-nib" viewBox="0 0 24 24"><path d="M8.500 21V10.500L12 3l3.500 7.500V21M8.500 16h7"/><path d="M10.700 7.200L12 4.400l1.300 2.800z" style="fill:var(--tip);stroke:var(--tip);stroke-width:2.600"/></symbol>
@@ -144,6 +145,10 @@ button,input,textarea{font:inherit;color:inherit}button{border:0;background:none
 .grip[data-h=nw]{left:0;top:0;cursor:nwse-resize}.grip[data-h=ne]{left:100%;top:0;cursor:nesw-resize}.grip[data-h=sw]{left:0;top:100%;cursor:nesw-resize}.grip[data-h=se]{left:100%;top:100%;cursor:nwse-resize}
 .grip[data-h=e]{left:100%;top:var(--my,50%);cursor:ew-resize}.grip[data-h=w]{left:0;top:var(--my,50%);cursor:ew-resize}.grip[data-h=s]{left:var(--mx,50%);top:100%;cursor:ns-resize}.grip[data-h=n]{left:var(--mx,50%);top:0;cursor:ns-resize}.grip:is([data-h=e],[data-h=w])::after{width:9px;height:26px;border-radius:5px}.grip:is([data-h=n],[data-h=s])::after{width:26px;height:9px;border-radius:5px}
 /* у невысокой надписи уголок стоит ниже, чтобы не мешать боковым ручкам */
+/* мышью размер тянут за любое место стороны, не только за ручку */
+.edge{display:none;position:absolute;pointer-events:auto;touch-action:none}@media (hover:hover){.edge{display:block}.edge[data-h=n]{left:14px;right:14px;top:-7px;height:12px;cursor:ns-resize}.edge[data-h=s]{left:14px;right:14px;bottom:-8px;height:13px;cursor:ns-resize}.edge[data-h=w]{top:14px;bottom:14px;left:-8px;width:13px;cursor:ew-resize}.edge[data-h=e]{top:14px;bottom:14px;right:-8px;width:13px;cursor:ew-resize}#sel.leafy .edge[data-h=e]{right:-14px}#sel.tx .edge{display:none}}
+/* невысокая рамка: ручки ловят палец больше снаружи, чтобы середина оставалась тексту */
+#sel.thin .grip[data-h=n]{margin-top:-34px;padding-top:24px}#sel.thin .grip[data-h=s]{margin-top:-10px;padding-bottom:24px}
 #sel.low .grip[data-h=se]{top:calc(100% + 24px)}#sel.tx .grip[data-h=e]{margin-left:-14px}#sel.tx .grip[data-h=w]{margin-left:-30px}
 #lasso{position:absolute;left:0;top:0;border:2px dashed var(--pen);background:color-mix(in srgb,var(--pen) 10%,transparent);border-radius:4px;pointer-events:none}
 #rename{position:absolute;left:0;top:0;height:38px;width:240px;padding:0 13px;border:3px solid var(--pen);border-radius:11px;background:var(--paper);font-size:16px;font-weight:600;user-select:text;-webkit-user-select:text;outline:0}
@@ -152,7 +157,7 @@ button,input,textarea{font:inherit;color:inherit}button{border:0;background:none
 <canvas id="grid"></canvas>
 <div id="frames"></div><div id="world"></div><div id="tabs"></div><canvas id="ink"></canvas>
 <div id="lasso" hidden></div>
-<div id="sel" hidden><i class="grip" data-h="nw"></i><i class="grip" data-h="ne"></i><i class="grip" data-h="sw"></i><i class="grip" data-h="n"></i><i class="grip" data-h="w"></i><i class="grip" data-h="e"></i><i class="grip" data-h="s"></i><i class="grip" data-h="se"></i></div>
+<div id="sel" hidden><i class="edge" data-h="n"></i><i class="edge" data-h="s"></i><i class="edge" data-h="w"></i><i class="edge" data-h="e"></i><i class="grip" data-h="nw"></i><i class="grip" data-h="ne"></i><i class="grip" data-h="sw"></i><i class="grip" data-h="n"></i><i class="grip" data-h="w"></i><i class="grip" data-h="e"></i><i class="grip" data-h="s"></i><i class="grip" data-h="se"></i></div>
 <input id="rename" maxlength="80" aria-label="Название группы" autocomplete="off" hidden>
 <div id="tbar" hidden><button id="t-look" aria-expanded="false" aria-haspopup="listbox"><b aria-hidden="true">Аа</b>Вид</button><button id="t-done">Готово</button></div>
 </main>
@@ -292,6 +297,17 @@ body:has(#pop.low:not([hidden])) #toast{bottom:auto;top:calc(12px + env(safe-are
 .card:not(.photo) h3{overflow-wrap:normal;word-break:normal;hyphens:manual;-webkit-hyphens:manual}.card.cut h3{overflow-wrap:anywhere}
 .card.memo:not(.far) h3,.card.file:not(.solid):not(.far) h3{font-size:var(--fs)}
 .card.file.far:not(.solid) h3{font-size:min(calc(var(--w)*.11),var(--fm));-webkit-line-clamp:2}.card.text.tight{width:min-content!important}.card.text.tight .tx{overflow-wrap:normal}.card.memo.slim .tx{hyphens:auto;-webkit-hyphens:auto}
+/* ---------- текст в рамке: линия цвета --bg, название ярлычком над левым верхним углом, снаружи ---------- */
+.card.memo.boxed{--fill:color-mix(in srgb,var(--bg) 8%,var(--paper));overflow:visible;background:color-mix(in srgb,var(--fill) 80%,transparent);box-shadow:none!important}
+.card.memo.boxed::before{content:"";position:absolute;inset:0;border:2px solid var(--bg);border-radius:inherit;pointer-events:none;z-index:1}.card.memo.boxed.far::before{border-width:4px}
+.card.memo.boxed .tx{padding:13px 20px 16px 18px;border-radius:inherit}.card.memo.boxed .tx:is(.blank,.none)::after{left:18px}.card.memo.boxed.more::after{left:2px;bottom:2px;border-radius:0 0 0 12px;background:linear-gradient(transparent,var(--fill))}
+.card.memo.boxed h3{position:absolute;left:0;bottom:100%;max-width:100%;height:28px;padding:0 13px;border-radius:9px 9px 0 0;font-size:15px;line-height:28px;font-weight:600;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.card.memo.boxed.far h3{height:46px;padding:0 18px;border-radius:13px 13px 0 0;font-size:30px;line-height:46px}
+/* названия ещё нет: пустой ярлычок виден, только пока рамка выбрана или в ней пишут */
+.card.memo.boxed h3.no{display:none;background:var(--paper);color:var(--soft);box-shadow:inset 0 0 0 2px var(--bg);font-weight:500}body.solo .card.memo.boxed.on h3.no,.card.memo.boxed:has(.edit) h3.no{display:block}
+.card.memo.boxed:is(.named,:has(.edit)),body.solo .card.memo.boxed.on{border-top-left-radius:0}.card.memo.boxed:has(.edit)::before{border-width:3px}
+.card.memo.boxed h3.edit{height:auto;min-height:28px;min-width:96px;white-space:pre-wrap;overflow:visible}.card.memo.boxed.far h3.edit{min-height:46px}
+@media (hover:hover){.card.memo.boxed.on h3{cursor:text}}
+:is(.r,#clip) .dot.fr{box-shadow:inset 0 0 0 2px var(--bg)}
 
 /* Вход. Та же бумага в клетку, поверх неё одна карточка */
 #gate{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:24px;background:var(--paper);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:28px 28px;user-select:none;-webkit-user-select:none}
@@ -310,7 +326,7 @@ body.gated>:not(#gate){visibility:hidden}
 <input type="file" id="in-board" multiple hidden>
 <input type="file" id="in-img" hidden accept="image/png,image/jpeg,image/webp,image/gif">
 <main id="gate" hidden><div><i aria-hidden="true"></i><h1></h1><p></p><a class="btn" href="./"></a></div></main>
-<script src="cloud.js?v=60fb983f757c"></script>
-<script src="app.js?v=60fb983f757c"></script>
+<script src="cloud.js?v=2d579124c928"></script>
+<script src="app.js?v=2d579124c928"></script>
 </body>
 </html>

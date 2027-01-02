@@ -1,6 +1,6 @@
 /* Помощник доски. Держит её на устройстве, чтобы она открывалась сразу и без связи.
    Он же приносит фото, видео и документы: страница просит _blob/<номер>, а он берёт файл с Диска, потому что знает ключ */
-const V = '60fb983f757c', API = 'https://www.googleapis.com', SHELL = 'shell-' + V, BASE = new URL('./', location).pathname, BLOB = BASE + '_blob/';
+const V = '2d579124c928', API = 'https://www.googleapis.com', SHELL = 'shell-' + V, BASE = new URL('./', location).pathname, BLOB = BASE + '_blob/';
 const LIST = ['', 'early.js?v=' + V, 'cloud.js?v=' + V, 'app.js?v=' + V, 'fonts/geologica-cyrillic.woff2', 'fonts/geologica-latin.woff2', 'manifest.webmanifest', 'icons/icon-192.png'].map(u => BASE + u);
 addEventListener('install', e => { e.waitUntil(caches.open(SHELL).then(c => c.addAll(LIST.map(u => new Request(u, { cache: 'reload' })))).then(() => skipWaiting())); });
 addEventListener('activate', e => { e.waitUntil((async () => { for (const k of await caches.keys()) if (k.startsWith('shell-') && k !== SHELL) await caches.delete(k); const b = await caches.open('blobs'), l = await b.keys(); for (const r of l.slice(0, Math.max(0, l.length - 800))) await b.delete(r); await clients.claim(); })()); });

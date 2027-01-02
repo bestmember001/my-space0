@@ -92,8 +92,8 @@ function dress(bg = bgOf(S)) {
   readInk(); retint(); for (const m of doc.querySelectorAll('meta[name=theme-color]')) { m.dataset.own ||= m.content; m.content = bg || m.dataset.own; } touch();
 }
 /* Цвет букв подстраивается под то, на чём они лежат */
-function tintText(n, it) { const sheet = it.k === 'memo'; if (!sheet) n.style.setProperty('--tx', tx(it.c)); for (const b of n.querySelectorAll('[data-c]')) b.style.color = tx(b.dataset.c, sheet); }
-function retint() { for (const [id, n] of nodes) { const it = items.get(id); if (words(it)) tintText(n, it); else if (it) n.classList.toggle('same', lostIn(it)); } for (const n of gnodes.values()) n.sig = ''; if (pen.on) paintPens(); }
+function tintText(n, it) { const sheet = it.k === 'memo' && !it.fr; if (it.k === 'text') n.style.setProperty('--tx', tx(it.c)); for (const b of n.querySelectorAll('[data-c]')) b.style.color = tx(b.dataset.c, sheet); }
+function retint() { for (const [id, n] of nodes) { const it = items.get(id); if (words(it)) { tintText(n, it); if (it.fr) tintFrame(n, it); } else if (it) n.classList.toggle('same', lostIn(it)); } for (const n of gnodes.values()) n.sig = ''; if (pen.on) paintPens(); }
 /* Карточка или группа почти такого же цвета, как фон: её край обводится заметнее */
 const paperNow = () => skin?.bg || (ink.dark ? '#14214f' : '#ffffff');
 const lostIn = it => !!(isGroup(it) || (isCard(it) && it.v >= 0 && !it.ci)) && memo1('same' + it.c + paperNow(), () => { const [a, b] = [pal(it.c).bg, paperNow()].map(toLch), x = c => c.C * Math.cos(c.H * Math.PI / 180), y = c => c.C * Math.sin(c.H * Math.PI / 180); return Math.hypot(a.L - b.L, x(a) - x(b), y(a) - y(b)) < .085; });
@@ -109,7 +109,7 @@ function setBg(bg) {
 }
 /* ---------- Состояние ---------- */
 const CW = 260, CH = 290, TINY = 34, HUGE = 3e4, TEXT = 30, DOC = .6, ZMIN = 1e-15, ZMAX = 1e12;
-const KEYS = ['k', 'x', 'y', 'w', 'h', 's', 'z', 't', 'c', 'v', 'g', 'pv', 'n', 'a', 'ci', 'd', 'aw', 'b', 'r', 'p', 'f', 'mv', 'nm', 'l', 'lw', 'hl', 'o', 'tt', 'q', 'bg'];
+const KEYS = ['k', 'x', 'y', 'w', 'h', 's', 'z', 't', 'c', 'v', 'g', 'pv', 'n', 'a', 'ci', 'd', 'aw', 'b', 'r', 'p', 'f', 'mv', 'nm', 'l', 'lw', 'hl', 'o', 'tt', 'q', 'bg', 'fr', 'ah'];
 const items = new Map(), nodes = new Map(), gnodes = new Map(), sel = new Set(), bodies = new Map(), late = new Map();
 const cam = { x: 0, y: 0, z: 1 }, O = { x: 0, y: 0 };
 let S = null;  /* на какой мы доске: null основная, иначе id карточки, внутри которой мы находимся */
@@ -119,15 +119,16 @@ const num = (v, d) => Number.isFinite(v) ? v : d;
 /* Виды предметов: note карточка, memo заметка, text надпись, ink рисунок, group группа, photo снимок, file документ или видео.
    В хранилище заметка лежит как надпись с пометкой m: если её откроет старая версия страницы, текст не пострадает */
 const KINDS = ['note', 'memo', 'text', 'ink', 'group', 'photo', 'file'], LEAST = { group: 1e-15, text: 4, ink: .5, memo: 60 };
-const norm = (d, id) => { const k = d.k === 'text' && d.m ? 'memo' : KINDS.includes(d.k) ? d.k : 'note', word = k === 'text' || k === 'memo'; return {
+const norm = (d, id) => { const k = d.k === 'text' && d.m ? 'memo' : KINDS.includes(d.k) ? d.k : 'note', word = k === 'text' || k === 'memo', fr = k === 'memo' && !!d.fr, least = fr ? 30 : LEAST[k] || 20; return {
   id, k, x: num(d.x, 0), y: num(d.y, 0),
-  w: clamp(num(d.w, CW), LEAST[k] || 20, 1e18), h: clamp(num(d.h, CH), LEAST[k] || 20, 1e18), s: clamp(num(d.s, 1), 1e-15, 1e15), z: num(d.z, 0), t: String(d.t ?? ''),
+  w: clamp(num(d.w, CW), least, 1e18), h: clamp(num(d.h, CH), least, 1e18), s: clamp(num(d.s, 1), 1e-15, 1e15), z: num(d.z, 0), t: String(d.t ?? ''),
   c: isHue(d.c) ? d.c : 'cobalt', bg: ['note', 'photo', 'file'].includes(k) && isHex(d.bg) ? d.bg : null, /* bg: цвет фона доски внутри карточки */ v: Number.isInteger(d.v) ? d.v : 0, g: d.g || null, pv: Array.isArray(d.pv) ? d.pv : [], n: Array.isArray(d.n) ? d.n : null,
   a: d.a && d.a.id ? d.a : null, ci: typeof d.ci === 'string' ? d.ci : null, u: num(d.u, 0), d: num(d.d, 0),
   q: k === 'note' && d.q ? 1 : null,  /* секретная карточка */
   aw: k === 'text' ? (d.aw === 0 ? 0 : 1) : null, b: k === 'text' ? (d.b === 0 ? 0 : 1) : null,  /* надпись: ширина по тексту или заданная, жирная или обычная */
   r: word && Array.isArray(d.r) && d.r.length ? d.r : null, p: d.p ? String(d.p) : null, f: d.p && d.f ? String(d.f) : null, mv: d.mv ? 1 : null,
   nm: k === 'memo' ? String(d.nm ?? '') : null,  /* заметка: название. Размер у неё тот, который ей дали, лишний текст листается внутри */
+  fr: fr ? 1 : null, ah: fr && d.ah ? 1 : null,  /* текст в рамке: та же заметка, только вместо листа рамка. ah: высота пока растёт сама, см. 05d-frame.js */
   l: k === 'ink' ? (Array.isArray(d.l) ? d.l.filter(p => Array.isArray(p) && p.length > 1) : []) : null, lw: k === 'ink' ? clamp(num(d.lw, 4), .1, 1e3) : null, hl: k === 'ink' && d.hl ? 1 : null, o: k === 'ink' && d.o ? String(d.o) : null, tt: k === 'ink' && d.tt != null ? (d.tt ? 1 : 0) : null  /* рисунок: линии, толщина, маркер, к чему прикреплён, сделан ли по тексту заметки: такой листается вместе с текстом */
 }; };
 const pack = it => { const o = {}; for (const k of [...KEYS, 'u']) { const v = it[k]; if (v == null || (k === 'd' && !v) || (Array.isArray(v) && !v.length)) continue; o[k] = v; } if (it.k === 'memo') { o.k = 'text'; o.m = 1; } return clone(o); };
@@ -266,7 +267,7 @@ const zoomTop = () => Math.min(ZMAX, 1e15 / (Math.abs(cam.x) + Math.abs(cam.y) +
 function zoomAt(sx, sy, z) { z = clamp(z, ZMIN, ZMAX); const p = toWorld(sx, sy); cam.z = z; cam.x = p.x - (sx - W / 2) / z; cam.y = p.y - (sy - H / 2) / z; moving(true); touch(); }
 function flyTo(b, ms = 520) { stopMotion(); b = { x: b.x, y: b.y, z: clamp(b.z, ZMIN, ZMAX) }; if (still.matches || !ms) { Object.assign(cam, b); moving(); } else fly = { a: { ...cam }, b, t0: performance.now(), ms: Math.min(2400, ms + 45 * Math.abs(Math.log2(b.z / cam.z))) }; touch(); }
 function camFor(b, zmax = 1) {
-  const phone = W < 760, l = phone ? 18 : 60, r = phone ? 18 : 84, t = S ? headH + 26 : 84, m = foot() + 24, z = clamp(Math.min((W - l - r) / b.w, (H - t - m) / b.h), ZMIN, zmax);
+  const phone = W < 760, l = phone ? 18 : 60, r = phone ? 18 : 84, t = S ? headH + 40 : 84, m = foot() + 24, z = clamp(Math.min((W - l - r) / b.w, (H - t - m) / b.h), ZMIN, zmax);
   return { z, x: b.x + b.w / 2 - (l - r) / 2 / z, y: b.y + b.h / 2 - (t - m) / 2 / z };
 }
 const allHere = () => [...items.values()].filter(here);
@@ -294,6 +295,7 @@ function cull() {
     if (it.d || it.p !== S || it.f || it.k === 'group' || it.k === 'ink') continue; const w = iw(it), h = ih(it);
     if (T?.id === it.id) { seen.add(it.id); continue; } if (it.x > b.x || it.y > b.y || it.x + w < a.x || it.y + h < a.y) continue;
     if (it.k === 'text') { const f = TEXT * it.s * z; if (f > 5e3) continue; if (f < 3.2) { const s = toScreen(it.x, it.y); c.globalAlpha = .55; c.fillStyle = txNow(it.c); if (h * z < 22) c.fillRect(s.x, s.y + h * z * .25, Math.max(5, w * z), Math.max(1.5, h * z * .5)); else { c.globalAlpha = .28; for (let y = 2; y < h * z - 2; y += 5) c.fillRect(s.x, s.y + y, w * z * (.62 + .38 * Math.abs(Math.sin(y * 7.3))), 1.6); } c.globalAlpha = 1; continue; } }
+    if (it.fr && (w * z > HUGE || w * z < TINY)) { if (w * z < TINY) { const s = toScreen(it.x, it.y), a = Math.max(5, w * z), b = Math.max(5, h * z); c.fillStyle = c.strokeStyle = lineOf(it.c); c.globalAlpha = .2; c.fillRect(s.x, s.y, a, b); c.globalAlpha = 1; c.lineWidth = 1.5; c.strokeRect(s.x + .75, s.y + .75, a - 1.5, b - 1.5); } continue; }
     if (it.k !== 'text' && w * z > HUGE) { const s = toScreen(it.x, it.y), X = v => clamp(v, -9, W + 9), Y = v => clamp(v, -9, H + 9), l = X(s.x), t = Y(s.y), wide = X(s.x + w * z) - l; c.fillStyle = tone(it); c.fillRect(l, t, wide, Y(s.y + h * z) - t); if (!isCard(it)) { c.fillStyle = pal(it.c).bg; c.fillRect(l, t, wide, Y(s.y + (it.k === 'memo' ? 44 * it.s : h * .44) * z) - t); } continue; }
     if (it.k !== 'text' && w * z < TINY) { const s = toScreen(it.x, it.y), a = Math.max(5, w * z), b = Math.max(5, h * z), plain = (isCard(it) && it.v < 0) || lostIn(it); c.fillStyle = isCard(it) ? tone(it) : pal(it.c).bg; c.fillRect(s.x, s.y, a, b); if (plain) { c.strokeStyle = ink.dark ? 'rgba(190,205,255,.4)' : 'rgba(26,30,58,.32)'; c.lineWidth = 1; c.strokeRect(s.x + .5, s.y + .5, a - 1, b - 1); } if (it.k === 'memo' && b > 7) { c.fillStyle = ink.card; c.fillRect(s.x, s.y + 2, a, b - 2); } continue; }
     seen.add(it.id); let n = nodes.get(it.id); if (!n) { n = mount(it); if (words(it)) fresh.push([it, n]); } const far = it.k !== 'text' && it.s * z < .5; if (far !== n._far) { n._far = far; n.classList.toggle('far', far); }
@@ -305,7 +307,7 @@ function cull() {
 const tops = new Map();
 /* Сколько текста видно, сколько всего и высота полосы с названием. Нужно после любой перемены текста или размера */
 function fitMemo(n, it = items.get(n.dataset.id)) {
-  const [h, x] = n.children, far = n._far; if (!it || !x) return; fitHeads(x, it.w - 37); n.classList.toggle('slim', it.w < 250); if (far) n.classList.remove('far'); n._cap = h.offsetHeight; n.style.setProperty('--cap', n._cap + 'px'); n._see = x.clientHeight; const more = x.scrollHeight - n._see; n._max = more > 3 && n._see > 8 ? more : 0; const top = T?.n === n ? x.scrollTop : tops.get(it.id) || 0; if (far) n.classList.add('far');
+  const [h, x] = n.children, far = n._far; if (!it || !x) return; fitHeads(x, it.w - 37); n.classList.toggle('slim', it.w < (it.fr ? 170 : 250)); if (far) n.classList.remove('far'); if (it.ah) hug(n, it, x); n._cap = it.fr ? 0 : h.offsetHeight; n.style.setProperty('--cap', n._cap + 'px'); n._see = x.clientHeight; const more = x.scrollHeight - n._see; n._max = more > 3 && n._see > 8 ? more : 0; const top = T?.n === n ? x.scrollTop : tops.get(it.id) || 0; if (far) n.classList.add('far');
   leafTo(n, top);
 }
 function leafTo(n, top) {
@@ -337,7 +339,7 @@ function nameSize(t, w, h) {
   for (; f > 9; f *= .96) { const room = w * .82 / f; if (long > room) continue; let n = 1, x = 0; for (const [q, gap] of l) { if (x && x + gap + q > room) { n++; x = q; } else x += (x ? gap : 0) + q; } if (n * f * 1.13 <= h * .84) break; } return [f, long * f > w * .84];
 }
 /* Название любого предмета под его ширину: у заметки оно в полосе, у файла с картинкой под ней */
-function fitName(n, it, t) { const [f, cut] = isCard(it) ? nameSize(t, it.w, it.k === 'file' ? it.h - 56 : it.h) : (() => { const long = Math.max(...bits(t).flat().map(wordW)), top = (it.w - 37) / long, f = Math.min(it.k === 'memo' ? 19 : 23, top); n.style.setProperty('--fm', top.toFixed(1) + 'px'); return [Math.max(10, f), f < 10]; })(); n.style.setProperty('--fs', f.toFixed(1) + 'px'); n.classList.toggle('cut', cut); untidy.add(n); }
+function fitName(n, it, t) { if (it.fr) return; const [f, cut] = isCard(it) ? nameSize(t, it.w, it.k === 'file' ? it.h - 56 : it.h) : (() => { const long = Math.max(...bits(t).flat().map(wordW)), top = (it.w - 37) / long, f = Math.min(it.k === 'memo' ? 19 : 23, top); n.style.setProperty('--fm', top.toFixed(1) + 'px'); return [Math.max(10, f), f < 10]; })(); n.style.setProperty('--fs', f.toFixed(1) + 'px'); n.classList.toggle('cut', cut); untidy.add(n); }
 /* Последняя проверка уже на самой карточке: если слово всё же шире места, буквы чуть уменьшаются */
 const untidy = new Set();
 function tidyNames() {
@@ -353,11 +355,11 @@ function paint(n, it) {
   const mine = T?.id === it.id && n.contains(T.x);  /* эту сейчас правят, содержимое не трогаем */
   if (it.k === 'text') {
     n.className = `card text${it.aw ? '' : ' fix'}${it.b ? '' : ' thin'}${sel.has(it.id) ? ' on' : ''}${mine ? ' edit' : ''}`; n.style.setProperty('--w', it.w + 'px'); n.style.zIndex = it.z; n.setAttribute('aria-label', 'Текст: ' + it.t.slice(0, 200));
-    if (!mine) { const x = el('div', 'tx'); x.append(...linesOf(it).map(mkBlock)); n.replaceChildren(x); } tintText(n, it); return;
+    n._max = 0; if (!mine) { const x = el('div', 'tx'); x.append(...linesOf(it).map(mkBlock)); n.replaceChildren(x); } tintText(n, it); return;
   }
   if (it.k === 'memo') {
-    n.className = `card memo${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}${mine ? ' busy' : ''}`; for (const [k, v] of [['--w', it.w + 'px'], ['--h', it.h + 'px'], ['--bg', pal(it.c).bg], ['--on', pal(it.c).on]]) n.style.setProperty(k, v); n.style.zIndex = it.z; n.setAttribute('aria-label', 'Заметка: ' + (it.nm || it.t.slice(0, 80)));
-    if (!mine) { const x = el('div', it.t || it.r ? 'tx' : 'tx none'); x.append(...linesOf(it).map(mkBlock)); const bar = el('div', 'bar'); bar.append(el('b')); n.replaceChildren(nameInto(el('h3', it.nm ? '' : 'no'), it.nm || 'Без названия'), x, bar); fitName(n, it, it.nm || 'Без названия'); } tintText(n, it); return;
+    const no = it.fr ? 'Название' : 'Без названия'; n.className = `card memo${it.fr ? ' boxed' : ''}${it.fr && it.nm ? ' named' : ''}${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}${mine ? ' busy' : ''}`; for (const [k, v] of [['--w', it.w + 'px'], ['--h', it.h + 'px'], ['--bg', pal(it.c).bg], ['--on', pal(it.c).on]]) n.style.setProperty(k, v); if (it.fr) tintFrame(n, it); n.style.zIndex = it.z; n.setAttribute('aria-label', (it.fr ? 'Текст: ' : 'Заметка: ') + (it.nm || it.t.slice(0, 80)));
+    if (!mine) { const x = el('div', it.t || it.r ? 'tx' : 'tx none'); x.append(...linesOf(it).map(mkBlock)); const bar = el('div', 'bar'); bar.append(el('b')); n.replaceChildren(nameInto(el('h3', it.nm ? '' : 'no'), it.nm || no), x, bar); fitName(n, it, it.nm || no); } tintText(n, it); return;
   }
   if (mine) return; const p = pal(it.c), flat = isCard(it), pic = !flat || it.ci, name = label(it), kd = it.k === 'photo' ? '' : kindName(it.a);
   n.className = `card ${it.k}${flat ? ' solid' : ''}${flat && it.v < 0 ? ' plain' : ''}${pic ? ' pic' : ''}${name ? '' : ' bare'}${sel.has(it.id) ? ' on' : ''}${n._far ? ' far' : ''}${lostIn(it) ? ' same' : ''}`;
@@ -380,16 +382,17 @@ function drawGroups() {
   for (const [id, n] of gnodes) if (!seen.has(id)) { n.f.remove(); n.t.remove(); gnodes.delete(id); }
   if (!renameIn.hidden) { const g = items.get(renameIn.dataset.id), s = g && toScreen(g.x, g.y); if (s) renameIn.style.transform = `translate(${whole(clamp(s.x, 8, Math.max(8, W - 250)))}px,${whole(clamp(s.y - 38, topIn() + 8, H - 60))}px)`; }
 }
-/* Рамка выбранного. Углы меняют размер целиком, стороны растягивают: у карточек и групп все четыре, у текста левая и правая */
+/* Рамка выбранного. Углы меняют размер целиком, стороны растягивают: у карточек, заметок, групп и текста в рамке все четыре, у надписи без рамки левая и правая.
+   У текста в рамке стороны есть всегда, даже если он в одну строку, а левый верхний угол свободен: там ярлычок с названием */
 function drawSel() {
   const l = [...sel].map(id => items.get(id)).filter(Boolean), b = l.length ? bounds(l) : null; selBox.hidden = !b; if (!b) { ctx.classList.remove('near'); ctx.style.transform = ctx.style.visibility = ''; return; }
   const s = toScreen(b.x, b.y), w = b.w * cam.z, h = b.h * cam.z, top = topIn(), one = l.length === 1 ? l[0] : null; if (w > HUGE || (h > HUGE && one?.k !== 'memo') || s.x > W + 60 || s.y > H + 60 || s.x + w < -60 || s.y + h < -60) { selBox.hidden = true; ctx.style.visibility = W >= 760 ? 'hidden' : ''; return; }
-  const txt = one?.k === 'text', line = one?.k === 'ink', pad = isGroup(one) ? 0 : txt || line ? 6 : 3; selBox.classList.toggle('tx', txt); selBox.classList.toggle('leafy', one?.k === 'memo' && !!nodes.get(one.id)?._max); selBox.classList.toggle('low', (txt || line) && h < 96);
+  const txt = one?.k === 'text', line = one?.k === 'ink', box = !!one?.fr, pad = isGroup(one) || box ? 0 : txt || line ? 6 : 3; selBox.classList.toggle('tx', txt); selBox.classList.toggle('thin', box && h < 130); selBox.classList.toggle('leafy', one?.k === 'memo' && !!nodes.get(one.id)?._max); selBox.classList.toggle('low', (txt || line) && h < 96);
   const p = pad + 2, x1 = Math.max(s.x - p, -300), y1 = Math.max(s.y - p, -300), x2 = Math.min(s.x + w + p, W + 300), y2 = Math.min(s.y + h + p, H + 300), low = H - (W < 760 ? 96 : 0), mid = (a, b, lo, hi) => clamp((Math.max(a, lo) + Math.min(b, hi)) / 2, a, b) - a;
   selBox.style.transform = `translate(${x1}px,${y1}px)`; selBox.style.width = x2 - x1 + 'px'; selBox.style.height = y2 - y1 + 'px'; selBox.style.setProperty('--mx', mid(x1, x2, 0, W) + 'px'); selBox.style.setProperty('--my', mid(y1, y2, top, low) + 'px');
-  for (const x of selBox.children) { const d = x.dataset.h, on = d.length === 2 ? (txt || line ? d === 'se' || (h >= 96 && w > 60) : w > 40 && h > 40) : !one || one.k === 'photo' || line ? false : txt ? d === 'w' || d === 'e' : d === 'w' || d === 'e' ? h > 96 : w > 96; x.style.display = on ? '' : 'none'; }
+  for (const x of selBox.children) { const d = x.dataset.h, on = d.length === 2 ? (txt || line ? d === 'se' || (h >= 96 && w > 60) : box ? d !== 'nw' && w > 110 && h > 110 : w > 40 && h > 40) : !one || one.k === 'photo' || line ? false : txt ? d === 'w' || d === 'e' : box ? d === 'w' || d === 'e' ? h > 16 : w > 70 : d === 'w' || d === 'e' ? h > 96 : w > 96; x.style.display = on ? '' : 'none'; }
   if (W >= 760) {
-    const cw = ctx._w || 300, up = s.y - (isGroup(one) ? 34 : 0) - 82; let y = up > top + (S ? 8 : 66) ? up : s.y + h + 18; if (y > H - 80) y = clamp(s.y + 14, top + 70, H - 150);
+    const cw = ctx._w || 300, up = s.y - Math.min(60, hatOf(one)) - 82; let y = up > top + (S ? 8 : 66) ? up : s.y + h + 18; if (y > H - 80) y = clamp(s.y + 14, top + 70, H - 150);
     ctx.classList.add('near'); ctx.style.transform = `translate(${whole(clamp(s.x + w / 2 - cw / 2, 10, Math.max(10, W - cw - 78)))}px,${whole(y)}px)`;
   } else { ctx.classList.remove('near'); ctx.style.transform = ''; }
   ctx.style.visibility = (act && ['drag', 'size', 'lasso'].includes(act.kind)) || (W >= 760 && (s.x > W || s.y > H || s.x + w < 0 || s.y + h < top)) ? 'hidden' : '';
@@ -411,8 +414,10 @@ function drawBack() {
 $('#back').onclick = () => { const i = backTo, all = allCam(); if (!i || !all) return; const g = items.get(i.g) || i; flyTo(all.z * (isGroup(i) ? 1 : i.s) > .3 ? all : camFor(bounds([g]), isGroup(g) ? ZMAX : 1 / g.s), 700); };
 /* Кнопка вида текста рядом с надписью, которую правят. Видна там, где нет мыши: на телефоне «/» спрятана в клавиатуре */
 function drawBar() {
-  const it = T?.txt && items.get(T.id), b = $('#tbar'); b.hidden = !it; if (!it) return; const s = toScreen(it.x, it.y), h = ih(it) * cam.z, up = s.y - 66, lo = topIn() + 8;
-  b.style.transform = `translate(${whole(clamp(s.x - 6, 8, Math.max(8, W - b.offsetWidth - 8)))}px,${whole(up > lo ? up : h < H * .4 ? s.y + h + 14 : lo)}px)`;
+  const it = T?.txt && items.get(T.id), b = $('#tbar'); b.hidden = !it; if (!it) return; const s = toScreen(it.x, it.y), h = ih(it) * cam.z, bw = b.offsetWidth, lo = topIn() + 8;
+  /* у рамки слева сверху ярлычок с названием: кнопки встают справа от него, а если не помещаются, то над ним */
+  const wd = iw(it) * cam.z, side = it.fr && wd >= T.n.firstElementChild.offsetWidth * it.s * cam.z + bw + 10, up = s.y - 66 - (it.fr && !side ? hatOf(it) : 0);
+  b.style.transform = `translate(${whole(clamp(side ? s.x + wd - bw : s.x - 6, 8, Math.max(8, W - bw - 8)))}px,${whole(up > lo ? up : h < H * .4 ? s.y + h + 14 : lo)}px)`;
 }
 /* Что сейчас за бумага: цвет клетки, листов и ночь ли на доске */
 function readInk() { const s = getComputedStyle(grid), was = ink.dark; ink = { grid: s.color, card: s.caretColor, dark: !/255, 255, 255/.test(s.caretColor) }; dyes.clear(); if (was !== ink.dark) { doc.documentElement.classList.toggle('night', ink.dark); if (was !== undefined) retint(); } touch(); }
@@ -427,11 +432,11 @@ function select(ids) {
 }
 const toggle = id => select(sel.has(id) ? [...sel].filter(x => x !== id) : [...sel, id]);
 function renderCtx() {
-  if (clip) tellClip(); const ids = [...sel], one = ids.length === 1 ? items.get(ids[0]) : null, g = isGroup(one), a = []; closePop(); doc.body.classList.toggle('has-sel', ids.length > 0); ctx.hidden = !ids.length && !pickMode; if (ctx.hidden) return; if (pickMode) doc.body.classList.add('has-sel');
+  if (clip) tellClip(); const ids = [...sel], one = ids.length === 1 ? items.get(ids[0]) : null, g = isGroup(one), a = []; closePop(); doc.body.classList.toggle('has-sel', ids.length > 0); doc.body.classList.toggle('solo', ids.length === 1); ctx.hidden = !ids.length && !pickMode; if (ctx.hidden) return; if (pickMode) doc.body.classList.add('has-sel');
   if (one && !g && one.k !== 'ink') a.push(...(one.k === 'memo' ? [['line', 'Писать', () => editText(one.id)], ['name', 'Имя', () => editText(one.id, false, null, true)]] : one.k === 'text' ? [['name', 'Изменить', () => editText(one.id)]] : [['open', /^video\//.test(one.a?.type) ? 'Смотреть' : /^audio\//.test(one.a?.type) ? 'Слушать' : 'Открыть', () => enter(one.id)]]));
   if (g && !pickMode) a.push(['name', 'Имя', () => rename(one.id)]); if (vault && one?.k === 'note' && !inVault(one.p) && !pickMode) a.push(['lock', 'Секрет', e => one.q ? openLock(e.currentTarget, one.id) : makeSecret(one.id)]);
   if (ids.length > 1 && ids.some(i => !isGroup(items.get(i)))) a.push(['group', 'В группу', makeGroup]);
-  if (!(one && one.k === 'photo')) a.push(['color', 'Цвет', e => openPop(e.currentTarget, [...sel])]);
+  if (!(one && one.k === 'photo')) a.push(['color', 'Цвет', e => openPop(e.currentTarget, [...sel])]); if (ids.some(i => items.get(i).k === 'text')) a.push(['frame', 'Рамка', () => setFrame([...sel], true)]);
   if (ids.length) a.push(['less', 'Меньше', () => scaleSel(.8)], ['more', 'Больше', () => scaleSel(1.25)]);
   if (!ids.length) a.length = 0; else a.push(['copy', 'Копия', copySel]); if (g) a.push(['split', 'Разобрать', () => ungroup(one.id)]); if (ids.length) a.push(['bin', 'Удалить', () => remove([...sel])]);
   if (pickMode) a.push(['done', 'Готово', () => { setPick(false); select([]); }]);
@@ -453,7 +458,8 @@ function startRail(e, n) { stopMotion(); P.clear(); P.set(e.pointerId, { x: e.cl
 world.addEventListener('mousedown', e => { if (e.target.closest('.bar')) e.preventDefault(); });
 board.addEventListener('pointerdown', e => {
   if (e.target.closest('#tbar,video,audio,.stage .btn')) return; const rail = e.target.closest('.bar'); if (rail && e.pointerType === 'mouse' && !e.button && !pen.on && !locked) { startRail(e, rail.parentNode); return; } if (T && e.target.closest('.edit')) { if (e.pointerType !== 'mouse') slideText(e); return; }
-  const t = e.target, card = t.closest('.card'), tab = t.closest('.tab'), fr = t.closest('.frame'), hd = t.closest('.grip'), todo = card && !hd ? todoAt(e) : -1, link = card && !hd ? t.closest('a')?.href : null, strip = !!t.closest('.memo h3'), text = !!t.closest('.tx,.bar'); endText();
+  if (T?.txt && e.target.closest('.card.boxed h3')?.parentNode === T.n) { const id = T.id; setTimeout(() => editText(id, false, null, true)); return; }  /* пишут в рамке и нажали на ярлычок: сразу правим название, клавиатура телефона при этом не прячется */
+  const t = e.target, card = t.closest('.card'), tab = t.closest('.tab'), fr = t.closest('.frame'), hd = t.closest('.grip,.edge'), todo = card && !hd ? todoAt(e) : -1, link = card && !hd ? t.closest('a')?.href : null, strip = !!t.closest('.memo h3'), text = !!t.closest('.tx,.bar'); endText();
   if (locked || e.button === 2 || e.target === renameIn) return; if (e.pointerType === 'mouse') P.clear(); if (doc.activeElement === title) title.blur();
   stopMotion(); closePop(); endRename(true); P.set(e.pointerId, { x: e.clientX, y: e.clientY, finger: e.pointerType === 'touch' }); if (e.pointerType === 'pen') pen.stylus = true; try { board.setPointerCapture(e.pointerId); } catch {}
   if (P.size === 2) { cancelAct(); startPinch(); return; } if (P.size > 2) return;
@@ -473,6 +479,7 @@ board.addEventListener('pointermove', e => {
   const p = P.get(e.pointerId); if (!p) return; p.x = e.clientX; p.y = e.clientY; if (!act) return; if (act.kind === 'pinch') { pinch(); return; } if (e.pointerId !== act.pid) return;
   const dx = e.clientX - act.x, dy = e.clientY - act.y; act.x = e.clientX; act.y = e.clientY; if (act.kind === 'pen') { movePen(e); return; }
   if (act.kind === 'rail') { const n = act.n, it = items.get(n.dataset.id); if (it && n._run > 0) leafTo(n, act.top + (e.clientY - act.y0) / (cam.z * it.s) * n._max / n._run); touch(); return; }
+  if (act.kind === 'size' && !act.live) { if (Math.hypot(act.x - act.x0, act.y - act.y0) < (act.touch ? 5 : 2)) return; act.live = true; }
   if (act.kind === 'leaf') { leafBy(act.sheet, -dy); act.tr.push([e.timeStamp, act.x, act.y]); if (act.tr.length > 12) act.tr.shift(); touch(); return; }
   if (act.kind === 'wait') {
     if (Math.hypot(act.x - act.x0, act.y - act.y0) < (act.touch ? 9 : 4)) return; clearTimeout(holdT); if (act.edit && performance.now() - act.t0 > 280) { P.delete(act.pid); act = null; return; }
@@ -487,7 +494,7 @@ function pointerEnd(e) {
   if (!P.delete(e.pointerId)) return; clearTimeout(holdT); if (!act) return;
   if (act.kind === 'pinch') { const r = [...P][0]; act = r ? { kind: 'pan', pid: r[0], x: r[1].x, y: r[1].y, x0: r[1].x, y0: r[1].y, touch: true, tr: [] } : null; saveCam(); return; }
   if (e.pointerId !== act.pid) return; const a = act; board.classList.remove('pan', 'drag');
-  if (a.kind === 'drag') endDrag(a); else if (a.kind === 'size') endSize(a); else if (a.kind === 'lasso') { lasso.hidden = true; } else if (a.kind === 'pen') endPen(a); act = null;
+  if (a.kind === 'drag') endDrag(a); else if (a.kind === 'size') { if (a.live) endSize(a); else if (e.type === 'pointerup') tapGrip(a); } else if (a.kind === 'lasso') { lasso.hidden = true; } else if (a.kind === 'pen') endPen(a); act = null;
   if (a.kind === 'leaf') { const tr = a.tr.filter(q => e.timeStamp - q[0] < 90); if (tr.length > 1 && !still.matches) { const f = tr[0], l = tr.at(-1), v = clamp((f[2] - l[2]) / Math.max(8, l[0] - f[0]), -4, 4); if (Math.abs(v) > .1) roll = { id: a.sheet, v }; } }
   if (a.kind === 'wait' && !a.edit && e.type === 'pointerup') tap(a);
   if (a.kind === 'pan') { const tr = a.tr.filter(q => e.timeStamp - q[0] < 90); if (tr.length > 1) { const f = tr[0], l = tr.at(-1), d = Math.max(8, l[0] - f[0]), v = { x: clamp((l[1] - f[1]) / d, -4, 4), y: clamp((l[2] - f[2]) / d, -4, 4) }; if (Math.hypot(v.x, v.y) > (a.touch ? .12 : 1.3) && !still.matches) glide = a.touch ? v : { x: v.x * .6, y: v.y * .6 }; } saveCam(); }
@@ -495,6 +502,8 @@ function pointerEnd(e) {
 }
 board.addEventListener('pointerup', pointerEnd); board.addEventListener('pointercancel', pointerEnd);
 function cancelAct() { clearTimeout(holdT); if (act?.kind === 'pen') { const a = act; if (a.before || (performance.now() - a.t0 > 300 && a.pts.length > 40)) endPen(a); act = null; return; } if (act?.from) { for (const [id, f] of act.from) { const i = items.get(id); if (i) { Object.assign(i, f); repaint(id); } } } lasso.hidden = true; board.classList.remove('pan', 'drag'); act = null; }
+/* Ручку не потянули, а просто нажали. У невысокого предмета ручки занимают почти всё место, поэтому нажатие внутри него это нажатие на него самого */
+function tapGrip(a) { act = null; const i = sel.size === 1 && items.get([...sel][0]), p = a.w0; if (i && p.x > i.x && p.y > i.y + slip(i) && p.x < i.x + iw(i) && p.y < i.y + slip(i) + ih(i)) tap({ ...a, id: i.id, part: isGroup(i) ? 'frame' : 'card', todo: -1, link: null, strip: false }); }
 const tinyAt = p => { const m = 8 / cam.z; return allHere().filter(i => i.k !== 'group' && i.k !== 'ink' && (i.k === 'text' ? TEXT * i.s * cam.z < 3.2 : iw(i) * cam.z < TINY) && p.x > i.x - m && p.x < i.x + iw(i) + m && p.y > i.y - m && p.y < i.y + ih(i) + m).sort((a, b) => b.z - a.z)[0]; };
 function tap(a) {
   const t = performance.now(), was = tapped, soon = t - was.t < 430 && Math.hypot(a.x0 - was.x, a.y0 - was.y) < 26, line = a.line || (items.get(a.id)?.k === 'ink' && a.id), under = a.line ? a.id : a.under;
@@ -506,7 +515,7 @@ function tap(a) {
   if (pickMode || a.shift) { toggle(id); return; } if (a.todo >= 0) { tapped.t = 0; flip(it, a.todo); return; } if (a.link) { const l = el('a'); l.href = a.link; l.target = '_blank'; l.rel = 'noopener noreferrer'; l.click(); return; }
   if (isGroup(it) && a.part === 'frame') { const n = tinyAt(a.w0); if (n) { flyTo(camFor(bounds([n]), 1 / n.s), 700); return; } }
   if (isGroup(it)) { if (twice && a.part === 'tab') flyTo(camFor(bounds([it]), 4)); else if (twice && !a.touch) newCard(a.w0); else select([id]); return; }
-  if (twice || (a.touch && sel.size === 1 && sel.has(id)) || (words(it) && left.id === id && t - left.t < 500)) openAny(id, { x: a.x0, y: a.y0 }); else select([id]);
+  if (twice || ((a.touch || (a.strip && it.fr)) && sel.size === 1 && sel.has(id)) || (words(it) && left.id === id && t - left.t < 500)) openAny(id, { x: a.x0, y: a.y0 }); else select([id]);
 }
 function flip(it, n) { const before = keep([it.id]), r = clone(linesOf(it)); if (!r[n]) return; if (r[n].d) delete r[n].d; else r[n].d = 1; it.r = r; repaint(it.id); commit(before); }
 function startPinch() { const [a, b] = [...P.values()]; act = { kind: 'pinch', lim: [ZMIN, Math.max(zoomTop(), cam.z)], d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), z: cam.z, w: toWorld((a.x + b.x) / 2, (a.y + b.y) / 2) }; }
@@ -555,7 +564,7 @@ function endDrag(a) { for (const id of sel) { const i = items.get(id); if (!i ||
 /* Угол меняет размер целиком вместе с содержимым, сторона растягивает: своя едет за пальцем, противоположная стоит на месте */
 function startSize(h) {
   const ids = expand(sel).filter(alive), b = bounds([...sel].map(i => items.get(i)).filter(Boolean)); if (!b) { act = null; return; } act.kind = 'size'; act.h = h; act.before = keep(ids); act.b = b;
-  act.from = new Map(ids.map(id => { const { x, y, w, h, s, aw } = items.get(id); return [id, { x, y, w, h, s, aw }]; }));
+  act.from = new Map(ids.map(id => { const { x, y, w, h, s, aw, ah } = items.get(id); return [id, { x, y, w, h, s, aw, ah }]; }));
   act.slim = 40; const t = h.length === 1 && ids.length === 1 && items.get(ids[0]).k === 'text' && nodes.get(ids[0]);  /* надпись нельзя сделать уже её самого длинного слова, иначе оно порвётся. Длинные адреса рвать можно */
   if (t) { t.classList.add('tight'); const w = t.offsetWidth; t.classList.remove('tight'); if (w < 620) act.slim = Math.max(40, w + 1); }
   const c = { x: b.x + (h.includes('w') ? 0 : b.w), y: b.y + (h.includes('n') ? 0 : b.h) }; act.off = { x: c.x - act.w0.x, y: c.y - act.w0.y };
@@ -563,14 +572,14 @@ function startSize(h) {
 }
 function scaleFrom(from, an, f) { for (const [id, o] of from) { const i = items.get(id); if (!i) continue; const ay = i.o && !from.has(i.o) ? an.y - slip(i) : an.y; i.x = an.x + (o.x - an.x) * f; i.y = ay + (o.y - ay) * f; if (i.k === 'group') { i.w = o.w * f; i.h = o.h * f; } else i.s = o.s * f; const n = nodes.get(id); if (n) place(n, i); } }
 function size() {
-  const p = toWorld(act.x, act.y); p.x += act.off.x; p.y += act.off.y; const b = act.b;
+  if (!act.live) return;   const p = toWorld(act.x, act.y); p.x += act.off.x; p.y += act.off.y; const b = act.b;
   if (act.h.length === 2) { const d = act.dv, f = ((p.x - act.an.x) * d.x + (p.y - act.an.y) * d.y) / (d.x ** 2 + d.y ** 2); scaleFrom(act.from, act.an, Math.max(f, 14 / cam.z / Math.max(b.w, b.h))); return; }
   const i = items.get([...act.from.keys()][0]); if (i) stretch(i, act.h, p, b);
 }
 function stretch(i, e, p, b) {
-  const g = isGroup(i), txt = i.k === 'text', memo = i.k === 'memo', n = nodes.get(i.id);
-  if (e === 'e' || e === 'w') { const w = e === 'e' ? p.x - b.x : b.x + b.w - p.x; i.w = g ? Math.max(60 / cam.z, w) : clamp(w / i.s, txt ? act?.slim || 40 : memo ? 110 : 150, txt || memo ? 4000 : 900); if (e === 'w') i.x = b.x + b.w - iw(i); }
-  else { const h = e === 's' ? p.y - b.y : b.y + b.h - p.y; i.h = g ? Math.max(50 / cam.z, h) : clamp(h / i.s, memo ? 84 : 120, memo ? 1e5 : 1200); if (e === 'n') i.y = b.y + b.h - ih(i); }
+  const g = isGroup(i), txt = i.k === 'text', memo = i.k === 'memo', n = nodes.get(i.id); if (i.fr && (e === 'n' || e === 's')) i.ah = null;  /* высоту рамки выбрали сами: больше она с текстом не растёт */
+  if (e === 'e' || e === 'w') { const w = e === 'e' ? p.x - b.x : b.x + b.w - p.x; i.w = g ? Math.max(60 / cam.z, w) : clamp(w / i.s, txt ? act?.slim || 40 : i.fr ? 90 : memo ? 110 : 150, txt || memo ? 4000 : 900); if (e === 'w') i.x = b.x + b.w - iw(i); }
+  else { const h = e === 's' ? p.y - b.y : b.y + b.h - p.y; i.h = g ? Math.max(50 / cam.z, h) : clamp(h / i.s, i.fr ? 44 : memo ? 84 : 120, memo ? 1e5 : 1200); if (e === 'n') i.y = b.y + b.h - ih(i); }
   if (n) { n.style.setProperty('--w', i.w + 'px'); n.style.setProperty('--h', i.h + 'px'); if (txt) { i.aw = 0; n.classList.add('fix'); i.h = n.offsetHeight; } if (!txt) fitName(n, i, (memo ? i.nm : label(i)) || 'Без названия'); if (memo) fitMemo(n, i); place(n, i); }
 }
 function endSize(a) { act = null; const g = items.get([...a.from.keys()][0]); if (a.h.length === 1 && isGroup(g)) regroup(g, a.before); commit(a.before); }
@@ -589,7 +598,7 @@ function lassoMove() {
 /* ---------- Карточки и группы ---------- */
 const newScale = () => cam.z > .28 && cam.z < 3.2 ? 1 : 1 / cam.z;
 function freeSpot(w, h, groups, c = toWorld(W / 2, midY()), l = stage ? [...allHere(), stage.box] : allHere(), z = cam.z) {
-  const m = 10 / z, hit = (x, y) => { const a = x - w / 2, b = y - h / 2; return l.some(i => { if (a >= i.x + iw(i) + m || a + w <= i.x - m || b >= i.y + ih(i) + m || b + h <= i.y - m - (i.k === 'group' ? 36 / z : 0)) return false; return groups || i.k !== 'group' || !(a >= i.x + m && b >= i.y + m && a + w <= i.x + i.w - m && b + h <= i.y + i.h - m); }); };
+  const m = 10 / z, hit = (x, y) => { const a = x - w / 2, b = y - h / 2; return l.some(i => { if (a >= i.x + iw(i) + m || a + w <= i.x - m || b >= i.y + ih(i) + m || b + h <= i.y - m - (i.k === 'group' ? 36 / z : i.fr && i.nm ? HAT * i.s : 0)) return false; return groups || i.k !== 'group' || !(a >= i.x + m && b >= i.y + m && a + w <= i.x + i.w - m && b + h <= i.y + i.h - m); }); };
   for (let r = 0; r < 14; r++) for (let k = 0; k < Math.max(1, r * 8); k++) { const a = k / Math.max(1, r * 8) * Math.PI * 2, x = c.x + Math.cos(a) * r * w * .42, y = c.y + Math.sin(a) * r * h * .42; if (!hit(x, y)) return { x, y }; } return c;
 }
 /* Новый предмет ложится на открытую доску, если не сказано другое */
@@ -616,13 +625,6 @@ function closeUp(it, at) {
   const g = glyph(it), px = g * cam.z; if (px >= 12.5 && px < 64) return; const phone = W < 760, room = W - (phone ? 44 : 170), z = clamp(room / iw(it), 13 / g, 17 / g), fit = iw(it) * z <= room, p = at && toWorld(at.x, at.y), top = topIn() + (phone ? 76 : 96);
   flyTo({ z, x: fit ? it.x + iw(it) / 2 + (phone ? 0 : 32 / z) : Math.max(it.x + (W / 2 - 12) / z, p ? p.x - (W / 2 - 40) / z : -Infinity), y: p ? p.y - (clamp(at.y, top, H * .42) - H / 2) / z : it.y - (top - H / 2) / z }, 420);
 }
-/* На основной доске надпись крупная и жирная, внутри карточки обычным текстом: там пишут заметки */
-function newText(at) {
-  endText(); const k = newScale(), s = S ? k * DOC : k, big = S ? 260 : 120, c = at || freeSpot((S ? 380 : 320) * k, big * k), it = put({ k: 'text', x: at ? c.x : c.x - (S ? 180 : 150) * k, y: at ? c.y - 18 * k : c.y - (big / 2 - 10) * k, w: 40, h: 36, s, c: 'slate', b: S ? 0 : 1 }); hint();
-  if (W < 760) flyTo({ x: it.x + (W / 2 - 24) / cam.z, y: it.y + (H / 2 - Math.max(topIn() + 84, H * .24)) / cam.z, z: cam.z }, 240);
-  else { const a = toScreen(it.x, it.y), b = toScreen(it.x + 320 * k, it.y + 110 * k); if (a.x < 16 || a.y < topIn() + 76 || b.x > W - 84 || b.y > H - 100) flyTo({ x: it.x + 150 * k, y: it.y + 40 * k - (midY() - H / 2) / cam.z, z: cam.z }, 300); }
-  editText(it.id, true);
-}
 function editText(id, fresh, at, name) {
   const it = items.get(id); if (!it || !here(it) || isGroup(it) || it.k === 'ink') return; endText(); if (pickMode) setPick(false); if (pen.on) setPen(false); select([]);
   const memo = it.k === 'memo', txt = words(it) && !(memo && name), n = nodes.get(id) || mount(it), x = n.querySelector(txt ? '.tx' : 'h3'); if (!x) return; if (memo) { n._far = false; n.classList.remove('far'); }
@@ -631,7 +633,7 @@ function editText(id, fresh, at, name) {
   if (txt) B = x; else { x.textContent = it[T.key]; x.classList.remove('no'); n.classList.remove('bare'); try { x.contentEditable = 'plaintext-only'; } catch {} x.oninput = onType; x.onpaste = e => { e.preventDefault(); doc.execCommand('insertText', false, e.clipboardData.getData('text/plain').replace(/\s+/g, ' ')); }; }
   x.onblur = () => { if (!T?.hold) endText(); }; x.onfocus = () => { if (T) T.hold = false; }; x.focus({ preventScroll: true }); const g = getSelection(); g.selectAllChildren(x); g.collapseToEnd();
   if (txt) { setCaret(B.lastElementChild, 1e9); const p = at && !fresh && (doc.caretRangeFromPoint?.(at.x, at.y) || (q => q && { startContainer: q.offsetNode, startOffset: q.offset })(doc.caretPositionFromPoint?.(at.x, at.y))); if (p && x.contains(p.startContainer) && p.startContainer !== x) caret(p.startContainer, p.startOffset); T.hist = [snapText()]; }
-  if (memo) closeUp(it, at); blank(); keepText(); touch();
+  if (memo) { sizeText(it, n); closeUp(it, at); } blank(); keepText(); touch();
 }
 const blank = () => T.x.classList.toggle('blank', !T.x.textContent.replace(/[\n\u200b]/g, '') && (!T.txt || (B.children.length < 2 && (B.firstElementChild?.dataset.t || 'p') === 'p')));
 /* После каждой правки: размер, место на экране, сохранение */
@@ -666,7 +668,7 @@ function endText(pick) {
   else {
     /* в одну запись очень длинный текст не поместится: остаток ложится следующими надписями под этой */
     const [first, ...rest] = heavy(v) ? parts(v.l, memo ? 150000 : 110000) : [v.l]; setLines(it, first); repaint(id); sizeText(it, n); if (!before.get(id)) it.g = homeGroup(it);
-    let y = it.y + ih(it) + 24 * it.s; if (memo) for (const q of rest) { const i = put({ k: 'memo', p: it.p, x: it.x, y, w: it.w, h: it.h, s: it.s, c: it.c, nm: (it.nm || 'Без названия') + ', продолжение' }); setLines(i, q); y += ih(i) + 24 * it.s; before.set(i.id, null); }
+    let y = it.y + ih(it) + 24 * it.s; if (memo) for (const q of rest) { const i = put({ k: 'memo', p: it.p, x: it.x, y, w: it.w, h: it.h, s: it.s, c: it.c, fr: it.fr, ah: it.ah, nm: (it.nm || (it.fr ? 'Текст' : 'Без названия')) + ', продолжение' }); setLines(i, q); if (i.ah) { i.h = Math.max(LOW, gauge(i)); i.y = y += HAT * i.s; } y += ih(i) + 24 * it.s; before.set(i.id, null); }
     else for (const q of rest) for (const i of sheets(q, it.p, it.x, y, it.s / DOC)) { i.w = it.w; i.b = it.b; i.c = it.c; i.h = gauge(i); i.y = y; y += ih(i) + 24 * it.s; before.set(i.id, null); } commit(before);
   }
   if (pick) select([id]);
@@ -730,23 +732,24 @@ function placePop(btn, wide, seen) {
 const popCap = t => { const c = el('div', 'cap'), b = el('button', '', 'Готово'); b.type = 'button'; b.onclick = closePop; c.append(el('b', '', t), b); return c; };
 const chip = c => { const i = el('i', 'chip'); i.style.background = c; return i; };
 function openPop(btn, ids, title) {
-  if (popFor === btn && !title) { closePop(); return; } closePop(); popFor = btn; const all = () => ids.map(i => items.get(i)).filter(Boolean), list = all(), flat = list.filter(isCard), bare = flat.length === list.length; let before = null;
+  if (popFor === btn && !title) { closePop(); return; } closePop(); popFor = btn; const all = () => ids.map(i => items.get(i)).filter(Boolean), list = all(), flat = list.filter(isCard), bare = flat.length === list.length, box = !title && list.length > 0 && list.every(i => i.fr); let before = null;
   const paintAll = fn => { for (const i of all()) { fn(i); repaint(i.id); if (i.k === 'text') sizeText(i); } }, apply = fn => { popDone?.(); const b = keep(ids); paintAll(fn); commit(b); if (popDone === done) fill(); };
-  const live = c => { before ||= keep(ids); paintAll(i => { if (c) i.c = c; if (isCard(i)) i.v = c ? 0 : -1; }); }, done = popDone = () => { if (before) { const b = before; before = null; commit(b); } };
+  const live = c => { before ||= keep(ids); paintAll(i => { if (c) i.c = c; if (isCard(i)) i.v = c ? 0 : -1; }); }, done = popDone = () => { if (before) { const b = before, l = all(); before = null; commit(b); if (box && l[0]) store.set('frame', l[0].c); } };
   const now = () => { const l = all(); return l.every(i => isCard(i) && i.v < 0) ? '' : l.every(i => i.c === l[0].c && !(isCard(i) && i.v < 0)) ? l[0].c : null; };
   const fill = () => {
     const extra = []; if (flat.length && !title) {
       const f = el('button', '', 'Своё фото'); extra.push(f); f.onclick = () => pickImage(async file => { toast('Загружаю фото'); const u = await uploadImage(file); if (u) { apply(i => { if (isCard(i)) i.ci = u.p || u.id; }); toast('Фото на карточке'); } });
       if (all().some(i => isCard(i) && i.ci)) { const n = el('button', '', 'Убрать фото'); n.onclick = () => apply(i => { if (isCard(i)) i.ci = null; }); extra.push(n); }
     }
-    pop.replaceChildren(popCap(title || 'Цвет'), ...huePick({ quick: true, none: bare, now, live, done, extra }));
+    if (box) { const f = el('button', '', 'Убрать рамку'); f.onclick = () => { closePop(); setFrame(ids, false); }; extra.push(f); }
+    pop.replaceChildren(popCap(title || (box ? 'Цвет рамки' : 'Цвет')), ...huePick({ quick: true, none: bare, now, live, done, extra }));
     if (list.every(i => i.k === 'text')) { const w = el('div', 'row'); for (const [t, v] of [['Обычный', 0], ['Жирный', 1]]) { const b = el('button', '', t); b.setAttribute('aria-pressed', all().every(i => i.b === v)); b.onclick = () => apply(i => { i.b = v; }); w.append(b); } pop.append(w); }
   };
   fill(); placePop(btn, true, !title && selBox); if (!title) peek();
 }
 /* На телефоне палитра встаёт снизу. То, что красят, должно остаться на виду над ней. Потом доска возвращается туда, где была */
 function peek() {
-  const l = [...sel].map(i => items.get(i)).filter(Boolean), b = l.length && pop.classList.contains('low') && bounds(l); if (!b) return; const top = topIn() + (S ? 16 : 66) + (l.some(isGroup) ? 34 : 0), low = pop.getBoundingClientRect().top - 16, a = toScreen(b.x, b.y), w = b.w * cam.z, h = b.h * cam.z;
+  const l = [...sel].map(i => items.get(i)).filter(Boolean), b = l.length && pop.classList.contains('low') && bounds(l); if (!b) return; const top = topIn() + (S ? 16 : 66) + Math.max(...l.map(hatOf)), low = pop.getBoundingClientRect().top - 16, a = toScreen(b.x, b.y), w = b.w * cam.z, h = b.h * cam.z;
   if (a.y >= top && a.y + h <= low && a.x > -w / 3 && a.x + w < W + w / 3) return; const z = Math.min(cam.z, Math.max(40, low - top) / b.h, (W - 24) / b.w), was = { ...cam }, to = { z, x: b.x + b.w / 2, y: b.y + b.h / 2 - ((top + low) / 2 - H / 2) / z }; flyTo(to, 260);
   popShut = () => { const c = fly ? fly.b : cam; if (c.x === to.x && c.y === to.y && c.z === to.z) flyTo(was, 260); };  /* если доску за это время двигали руками, она остаётся где есть */
 }
@@ -785,7 +788,7 @@ const dyes = new Map(), dye = (c, hl) => { const k = c + (hl ? '+' : ''); let v 
 
 /* Рисунок по тексту заметки листается вместе с текстом и не вылезает за её края. Его место записано так, будто заметка не пролистана,
    slip говорит, на сколько он сейчас сдвинут. Рисунок поверх полосы с названием или через край заметки держится за саму заметку */
-const capOf = m => (nodes.get(m.id)?._cap ?? 45) * m.s;
+const capOf = m => m.fr ? 0 : (nodes.get(m.id)?._cap ?? 45) * m.s;
 const onSheet = (i, m) => { const e = 8 * m.s; return i.x > m.x - e && i.x + iw(i) < m.x + iw(m) + e && i.y > m.y + capOf(m) - e && i.y + ih(i) < m.y + ih(m) + e; };
 const textOf = i => { if (i.k !== 'ink' || !i.o || i.tt === 0) return null; const m = items.get(i.o); return m?.k === 'memo' && !m.d && (i.tt || onSheet(i, { ...m, h: 1e9 })) ? m : null; };
 const slip = i => { const m = i.o ? textOf(i) : null; return m ? -(tops.get(m.id) || 0) * m.s : 0; };
@@ -974,6 +977,47 @@ async function putClip(sure) {
   }
   hint(); select(made); const p1 = toScreen(x0, y0 - hat), p2 = toScreen(x0 + w, y0 - hat + h); if (p1.x < 0 || p1.y < (S ? headH + 8 : 60) || p2.x > W || p2.y > H - foot() + 8) flyTo(camFor({ x: x0, y: y0 - hat, w, h }, cam.z));
 }
+/* ---------- Текст в рамке ---------- */
+/* Новый текст сразу в рамке. У неё есть название, свой цвет и ручки с четырёх сторон. Рамка растёт вместе с текстом, пока её высоту не выберут руками: дальше лишнее листается внутри, как в заметке.
+   В хранилище это заметка с пометкой fr, поэтому всё, что умеет заметка, работает и здесь, а старая версия страницы покажет её обычной заметкой.
+   Название стоит ярлычком над левым верхним углом, снаружи: текст от него не сдвигается */
+const LOW = 56, SIDE = 18, OVER = 13, HAT = 28, HATFAR = 46;  /* LOW самая низкая рамка, в одну строку. SIDE, OVER поля вокруг текста. HAT высота ярлычка, HATFAR она же издалека */
+/* Сколько точек экрана занимает ярлычок над предметом */
+const hatOf = i => !i ? 0 : isGroup(i) ? 34 : i.fr ? (i.s * cam.z < .5 ? HATFAR : HAT) * i.s * cam.z : 0;
+/* Новая рамка того цвета, который выбирали в прошлый раз */
+const frameHue = () => { const c = store.get('frame'); return isHue(c) ? c : 'cobalt'; };
+/* Линия видна на любом фоне: если цвет на нём теряется, она чуть светлее или темнее */
+const lineOf = c => memo1('line' + c + paperNow(), () => legible(pal(c).bg, paperNow(), 1.9, ink.dark));
+function tintFrame(n, it) { const c = lineOf(it.c); n.style.setProperty('--bg', c); n.style.setProperty('--on', pal(c).on); }
+/* Высота по последней строке */
+function hug(n, it, x) { const l = x.lastElementChild, h = Math.max(LOW, l ? l.offsetTop + l.offsetHeight + 16 : 0); if (Math.abs(h - it.h) > .5) { it.h = h; n.style.setProperty('--h', h + 'px'); } }
+function newText(at) {
+  endText(); const s = newScale(), phone = W < 760, w = Math.round(clamp((W - 56) / (cam.z * s), 240, phone ? 340 : 400)), room = 120 + HAT, c = at || freeSpot(w * s, room * s);
+  const it = put({ k: 'memo', fr: 1, ah: 1, x: at ? at.x - 20 * s : c.x - w * s / 2, y: at ? at.y - 25 * s : c.y - (room / 2 - HAT) * s, w, h: LOW, s, c: frameHue() }); commit(new Map([[it.id, null]])); hint();
+  /* на телефоне рамка встаёт повыше: низ экрана займёт клавиатура */
+  if (phone) flyTo({ x: it.x + iw(it) / 2, y: it.y + (H / 2 - Math.max(topIn() + 84, H * .24)) / cam.z, z: cam.z }, 240);
+  else { const a = toScreen(it.x, it.y), b = toScreen(it.x + iw(it), it.y + 120 * s); if (a.x < 16 || a.y < topIn() + 84 || b.x > W - 84 || b.y > H - 100) flyTo({ x: it.x + iw(it) / 2, y: it.y + 50 * s - (midY() - H / 2) / cam.z, z: cam.z }, 300); }
+  editText(it.id);
+}
+/* Готовый текст сразу в рамке */
+function frameWith(l, d) { const it = put({ k: 'memo', fr: 1, ah: 1, w: 340, h: LOW, c: frameHue(), ...d }); setLines(it, trim(l)); it.h = Math.max(LOW, gauge(it)); return it; }
+/* Рамка вокруг обычных надписей или обратно. Буквы остаются того же размера и на том же месте, жирные жирными, цветные цветными */
+function setFrame(ids, on) {
+  const l = ids.map(i => items.get(i)).filter(i => i && !i.d && (on ? i.k === 'text' : i.fr)); if (!l.length) return; endText(); const before = keep(l.map(i => i.id)), bare = [];
+  for (const i of l) {
+    const r = clone(linesOf(i)).map(b => typeof b.x === 'string' ? { ...b, x: [b.x] } : b), p = i.s;
+    if (on) {
+      const s = p * TEXT / 17; for (const b of r) { if (b.t === 'hr') continue; if (i.b) b.x = (b.x || []).map(q => typeof q === 'string' ? { s: q, b: 1 } : { ...q, b: 1 }); if (!b.c && i.c !== 'slate') b.c = i.c; }
+      Object.assign(i, { k: 'memo', fr: 1, ah: 1, nm: '', aw: null, b: null, s, x: i.x - SIDE * s, y: i.y - OVER * s, w: clamp(Math.ceil(i.w * p / s * 1.03) + SIDE * 2 + 3, 90, 4000), c: frameHue() }); setLines(i, r); i.h = Math.max(LOW, gauge(i));
+    } else {
+      const s = p * 17 / TEXT, t = i.nm.trim(); if (t) r.unshift({ t: 'h', x: [t] }); if (!r.some(b => b.t === 'hr' || plain(b).trim())) { bare.push(i.id); continue; }
+      Object.assign(i, { k: 'text', fr: null, ah: null, nm: null, aw: 0, b: 0, s, x: i.x + SIDE * p, y: i.y + OVER * p, w: Math.max(40, (i.w - SIDE * 2) * p / s), c: 'slate' }); setLines(i, r); i.h = gauge(i);
+    }
+    tops.delete(i.id); nodes.get(i.id)?.remove(); nodes.delete(i.id);
+  }
+  if (bare.length === l.length) { remove(bare); return; }  /* без рамки от пустого текста ничего не останется */
+  commit(before); select(ids.filter(alive));
+}
 /* ---------- Фото и файлы ---------- */
 const LIMIT = site ? site.limit : 32 * 1024 * 1024;
 const whyNot = site ? { full: 'Диск Google заполнен. Освободите место или расширьте хранилище', login: 'Вход закончился. Войдите снова и добавьте файл ещё раз', store_unavailable: 'Нет связи. Добавьте файл, когда интернет появится' } : { too_large: 'Файл больше 32 МБ, в пробную доску он не поместится', unsupported_type: 'Такой файл пробная доска не принимает. Подойдут фото, видео MP4 и WebM, PDF и текст', quota_or_state: 'Место для файлов в пробной доске закончилось', rate_limited: 'Слишком много файлов сразу, добавьте остальные через минуту' };
@@ -1089,7 +1133,7 @@ async function showPdf(me, a) {
 async function saveAs() {
   const it = items.get(S); saveTitle(); const base = (label(it) || 'Без названия').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 90), l = allHere().filter(i => !isGroup(i) && i.k !== 'ink').sort((a, b) => a.y - b.y || a.x - b.x);
   if (site && it.a) { toast('Скачиваю'); site.download(it.a.id, it.a.name || base, it.a.size || 0).catch(() => toast('Скачать не получилось. Проверьте связь и попробуйте ещё раз')); return; }
-  try { if (it.a) await saver.save({ filename: it.a.name || base, data: await (await fetch(blob(it.a.id))).blob() }); else await saver.save({ filename: base + '.md', data: `# ${it.t || 'Без названия'}\n\n${l.map(i => words(i) ? (i.k === 'memo' ? `## ${i.nm || 'Без названия'}\n\n` : '') + toMd(linesOf(i)) : `[${nameOf(i)}]`).join('\n\n')}\n` }); } catch (e) { if (e?.code !== 'declined') toast('Скачать не получилось. Попробуйте открыть доску в браузере'); }
+  try { if (it.a) await saver.save({ filename: it.a.name || base, data: await (await fetch(blob(it.a.id))).blob() }); else await saver.save({ filename: base + '.md', data: `# ${it.t || 'Без названия'}\n\n${l.map(i => words(i) ? (i.k === 'memo' && (i.nm || !i.fr) ? `## ${i.nm || 'Без названия'}\n\n` : '') + toMd(linesOf(i)) : `[${nameOf(i)}]`).join('\n\n')}\n` }); } catch (e) { if (e?.code !== 'declined') toast('Скачать не получилось. Попробуйте открыть доску в браузере'); }
 }
 
 /* ---------- Текст надписями и перенос из прошлых версий ---------- */
@@ -1220,7 +1264,7 @@ function pasteText(s) {
 /* ---------- Меню по косой черте ---------- */
 /* В тексте оно меняет вид строк и букв, на пустой доске предлагает, что положить */
 const SLASH = {
-  add: ['Положить на доску', [['note', 'Карточка', 'card', 'новая'], ['memo', 'Заметка', 'memo', 'лист документ записка текстовый файл'], ['text', 'Текст', 'text', 'надпись подпись'], ['pen', 'Рисовать', 'pen', 'ручка маркер обвести подчеркнуть карандаш'], ['group', 'Группа', 'group', 'рамка папка'], ['photo', 'Фото или файл', 'photo', 'картинка видео pdf загрузить изображение']]],
+  add: ['Положить на доску', [['note', 'Карточка', 'card', 'новая'], ['memo', 'Заметка', 'memo', 'лист документ записка текстовый файл'], ['text', 'Текст', 'text', 'надпись подпись рамка'], ['pen', 'Рисовать', 'pen', 'ручка маркер обвести подчеркнуть карандаш'], ['group', 'Группа', 'group', 'рамка папка'], ['photo', 'Фото или файл', 'photo', 'картинка видео pdf загрузить изображение']]],
   line: ['Вид строки', [['h1', 'Крупный заголовок', 'head', 'большой'], ['h', 'Заголовок', 'head2', 'подзаголовок'], ['p', 'Обычный текст', 'line', 'абзац простой'], ['li', 'Список', 'list', 'точки пункты'], ['ol', 'Список с номерами', 'nums', 'нумерованный цифры'], ['todo', 'Галочки', 'check', 'список дел задачи чеклист'], ['quote', 'Цитата', 'quote', ''], ['hr', 'Линия', 'minus', 'разделитель черта']]],
   abc: ['Буквы', [['bold', 'Жирный', 'bold', 'выделить'], ['italic', 'Курсив', 'ital', 'наклонный'], ['strikeThrough', 'Зачёркнутый', 'strike', 'зачеркнуть']]]
 };
@@ -1356,8 +1400,8 @@ if (vault) {
 }
 
 /* ---------- Поиск и корзина ---------- */
-const dot = it => { const d = el('div', 'dot'); d.style.setProperty('--bg', pal(it.c).bg); if (it.k === 'text') { d.textContent = 'Т'; d.classList.add('t'); d.style.color = `light-dark(${inkPair(it.c)})`; } else if (it.k === 'ink') { d.classList.add('t'); d.innerHTML = icon('pen'); d.style.color = dye(it.c); } else if (it.k === 'memo') d.classList.add('m'); else if (it.k !== 'group') { d.classList.toggle('n', isCard(it) && it.v < 0); coverInto(d, it); } return d; };
-const nameOf = it => it.k === 'ink' ? 'Рисунок' : it.k === 'memo' ? (it.nm || it.t.split('\n').find(l => l.trim()) || 'Заметка').replace(/\s+/g, ' ').trim() : (it.k === 'text' ? it.t.split('\n').find(l => l.trim()) || 'Текст' : label(it)).replace(/\s+/g, ' ').trim() || (it.k === 'photo' ? it.a?.name || 'Фото' : it.k === 'group' ? 'Группа' : 'Без названия');
+const dot = it => { const d = el('div', 'dot'); d.style.setProperty('--bg', pal(it.c).bg); if (it.k === 'text') { d.textContent = 'Т'; d.classList.add('t'); d.style.color = `light-dark(${inkPair(it.c)})`; } else if (it.k === 'ink') { d.classList.add('t'); d.innerHTML = icon('pen'); d.style.color = dye(it.c); } else if (it.fr) { d.textContent = 'Т'; d.classList.add('t', 'fr'); d.style.setProperty('--bg', lineOf(it.c)); } else if (it.k === 'memo') d.classList.add('m'); else if (it.k !== 'group') { d.classList.toggle('n', isCard(it) && it.v < 0); coverInto(d, it); } return d; };
+const nameOf = it => it.k === 'ink' ? 'Рисунок' : it.k === 'memo' ? (it.nm || it.t.split('\n').find(l => l.trim()) || (it.fr ? 'Текст' : 'Заметка')).replace(/\s+/g, ' ').trim() : (it.k === 'text' ? it.t.split('\n').find(l => l.trim()) || 'Текст' : label(it)).replace(/\s+/g, ' ').trim() || (it.k === 'photo' ? it.a?.name || 'Фото' : it.k === 'group' ? 'Группа' : 'Без названия');
 const whereIs = it => it.p && items.get(it.p) ? `Внутри карточки «${nameOf(items.get(it.p))}»` : (it.g && items.get(it.g)?.t) || '';
 function openPanel(p) { endText(); select([]); p.hidden = false; }
 function closePanel(p) { p.hidden = true; board.focus({ preventScroll: true }); }
@@ -1430,14 +1474,14 @@ doc.addEventListener('keydown', e => {
   else if (c.startsWith('Arrow')) { e.preventDefault(); const d = (e.shiftKey ? 60 : 12) / cam.z, x = c === 'ArrowLeft' ? -d : c === 'ArrowRight' ? d : 0, y = c === 'ArrowUp' ? -d : c === 'ArrowDown' ? d : 0; if (sel.size) { const ids = expand(sel), b = keep(ids); for (const id of ids) { const i = items.get(id); i.x += x; i.y += y; repaint(id); } commit(b); } else { cam.x += x * 5; cam.y += y * 5; moving(); touch(); } }
 }); doc.addEventListener('keyup', e => { if (e.code === 'Space') space = false; }); addEventListener('blur', () => { space = false; });
 world.addEventListener('focusin', e => { const id = e.target.dataset?.id; if (byKey && id && !T) { select([id]); show(items.get(id)); } });
-/* Вставка на доску: фото и файлы ложатся как есть, длинный текст становится заметкой, а короткая строка карточкой или, внутри карточки, надписью */
+/* Вставка на доску: фото и файлы ложатся как есть, длинный текст становится заметкой, а короткая строка карточкой или, внутри карточки, текстом в рамке */
 doc.addEventListener('paste', e => {
   if (locked || /^(INPUT|TEXTAREA)$/.test(e.target.nodeName) || e.target.isContentEditable || !$('#find').hidden || !$('#bin').hidden) return; const fs = e.clipboardData.files, s0 = e.clipboardData.getData('text/plain'); clearTimeout(clipT);
   if (clip && !fs.length && (clip.mark === null || !s0.trim() || markOf(s0) === clip.mark)) { e.preventDefault(); putClip(); return; }  /* скопировали предмет доски. Если после него в другом приложении скопировали что-то ещё, вставится оно */
   if (fs.length) { e.preventDefault(); addFiles(fs); return; } const s = s0.trim(); if (!s) return; e.preventDefault(); const b = parseText(s), k = newScale(), before = new Map(); let it;
   const short = b.length === 1 && s.length < 90;
   if (!short) { const t = isHead(b[0]) ? plain(b.shift()) : '', c = freeSpot(420 * k, 300 * k), l = memoWith(b, { x: c.x - 210 * k, y: c.y - 150 * k, s: k, nm: t }); for (const i of l) before.set(i.id, null); commit(before); hint(); select([l[0].id]); flyTo(viewOf(l[0]), 500); return; }
-  if (S) { const c = freeSpot(480 * k, 160 * k), l = sheets(b, S, c.x - 230 * k, c.y - 60 * k, k); for (const i of l) before.set(i.id, null); commit(before); it = l[0]; }
+  if (S) { const c = freeSpot(360 * k, 110 * k); it = frameWith(b, { x: c.x - 170 * k, y: c.y - 28 * k, s: k }); before.set(it.id, null); commit(before); }
   else { const t = !/^https?:/.test(s) || isHead(b[0]) ? plain(b.shift()) : '', c = freeSpot(CW * k, CH * k); it = noteWith(b, { x: c.x - CW * k / 2, y: c.y - CH * k / 2, s: k, t }); }
   if (it) { hint(); select([it.id]); show(it); }
 });
